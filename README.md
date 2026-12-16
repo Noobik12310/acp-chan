@@ -19,6 +19,8 @@ A lightweight floating desktop client for **Antigravity CLI** (`agy acp`) with a
     <td align="center"><img src="sprites/peek_happy_wave.png" width="96" alt="peek_happy_wave"><br><sub>Calling / done!</sub></td>
   </tr>
 </table>
+<br>
+<img src="assets/chat_preview.png" width="300" alt="Agy-chan live chat preview">
 </div>
 
 ---
