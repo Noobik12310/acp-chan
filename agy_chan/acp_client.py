@@ -12,9 +12,10 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from . import APP_ID, IS_WINDOWS, __version__
-from .config import load_config, log_error, save_config
+from .config import log_error, update_config
 
 log = logging.getLogger(__name__)
+_MAX_PERMISSION_PREVIEW = 4000
 
 
 def find_agy_binary() -> str | None:
@@ -54,26 +55,42 @@ class AcpClient(QObject):
     busy = pyqtSignal(bool)
     status_hint = pyqtSignal(str)
     sessions_loaded = pyqtSignal(list)
+    sessions_failed = pyqtSignal()
+    permissions_cleared = pyqtSignal()
 
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, *, agy_cmd: list[str] | None = None):
         super().__init__()
         self.cfg = cfg
+        self._agy_cmd = agy_cmd
         self.proc: subprocess.Popen | None = None
         self.session_id: str | None = None
         self.available_models: list[dict] = []
         self.current_model_id: str = cfg.get("model", "")
         self.available_modes: list[dict] = []
         self.current_mode_id: str = cfg.get("mode", "auto")
-        self.running = False
 
         self._write_lock = threading.Lock()
         self._rpc_lock = threading.Lock()
         self._connect_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._running = False
         self._next_id = 1
         self._pending_rpc: dict[int, tuple[threading.Event, dict]] = {}
         self._open_permissions: set = set()
         self._turn_text_chunks: list[str] = []
         self._stopping = False
+
+    @property
+    def running(self) -> bool:
+        with self._state_lock:
+            return self._running
+
+    def _clear_permissions(self) -> None:
+        with self._state_lock:
+            had = bool(self._open_permissions)
+            self._open_permissions.clear()
+        if had:
+            self.permissions_cleared.emit()
 
     # --- startup & transport ---
     def connect_async(self) -> None:
@@ -91,18 +108,23 @@ class AcpClient(QObject):
             if self.proc is not None and self.proc.poll() is None and self.session_id:
                 return
             self._terminate_proc()
-            agy_bin = find_agy_binary()
-            if not agy_bin or not Path(agy_bin).exists():
-                if IS_WINDOWS:
-                    raise RuntimeError("`agy.exe` not found. Install the CLI in PowerShell:\nirm https://antigravity.google/cli/install.ps1 | iex")
-                raise RuntimeError("`agy` binary not found.")
-            cwd = self.cfg.get("cwd") or str(Path.home())
+            if self._agy_cmd is not None:
+                cmd = list(self._agy_cmd)
+            else:
+                agy_bin = find_agy_binary()
+                if not agy_bin or not Path(agy_bin).exists():
+                    if IS_WINDOWS:
+                        raise RuntimeError("`agy.exe` not found. Install the CLI in PowerShell:\nirm https://antigravity.google/cli/install.ps1 | iex")
+                    raise RuntimeError("`agy` binary not found.")
+                cmd = [agy_bin, "acp"]
+            with self._state_lock:
+                cwd = self.cfg.get("cwd") or str(Path.home())
             if not Path(cwd).is_dir():
                 cwd = str(Path.home())
 
             self._stopping = False
             self.session_id = None
-            self._open_permissions.clear()
+            self._clear_permissions()
             popen_kwargs: dict = {
                 "stdin": subprocess.PIPE,
                 "stdout": subprocess.PIPE,
@@ -115,7 +137,7 @@ class AcpClient(QObject):
             }
             if IS_WINDOWS:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            self.proc = subprocess.Popen([agy_bin, "acp"], **popen_kwargs)
+            self.proc = subprocess.Popen(cmd, **popen_kwargs)
             log.info("Started agy acp (pid=%s)", self.proc.pid)
             threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True).start()
             threading.Thread(target=self._stderr_loop, args=(self.proc,), daemon=True).start()
@@ -219,7 +241,7 @@ class AcpClient(QObject):
                 try:
                     msg = json.loads(line)
                 except Exception as e:
-                    log_error(f"ACP invalid JSON: {e}: {line[:200]}")
+                    log_error(f"ACP invalid JSON: {e} (len={len(line)})")
                     continue
                 if "id" in msg and "method" not in msg:
                     with self._rpc_lock:
@@ -233,6 +255,7 @@ class AcpClient(QObject):
             log_error(f"ACP reader error: {e}")
         finally:
             self._wake_all_pending("Connection to agy acp closed.")
+            self._clear_permissions()
             if not self._stopping:
                 log.warning("agy acp exited unexpectedly (returncode=%s)", proc.poll())
                 self.session_id = None
@@ -261,12 +284,14 @@ class AcpClient(QObject):
             if name == "run_command" and isinstance(raw_in, dict) and raw_in.get("CommandLine"):
                 preview = str(raw_in["CommandLine"])
             elif raw_in:
-                preview = json.dumps(raw_in, ensure_ascii=False)
-                if len(preview) > 400:
-                    preview = preview[:400] + "…"
+                preview = json.dumps(raw_in, ensure_ascii=False, indent=2)
+                if len(preview) > _MAX_PERMISSION_PREVIEW:
+                    omitted = len(preview) - _MAX_PERMISSION_PREVIEW
+                    preview = preview[:_MAX_PERMISSION_PREVIEW] + f"\n… [truncated {omitted} chars]"
             else:
                 preview = ""
-            self._open_permissions.add(raw_id)
+            with self._state_lock:
+                self._open_permissions.add(raw_id)
             self.stream_end.emit()
             self.permission_request.emit(raw_id, name, title, preview, options)
             return
@@ -280,14 +305,16 @@ class AcpClient(QObject):
         if kind == "agent_message_chunk":
             text = (upd.get("content") or {}).get("text", "")
             if text:
-                if self.running:
-                    self._turn_text_chunks.append(text)
+                with self._state_lock:
+                    if self._running:
+                        self._turn_text_chunks.append(text)
                 self.stream_delta.emit(text)
         elif kind == "agent_thought_chunk":
             self.status_hint.emit("thinking…")
         elif kind == "user_message_chunk":
             text = (upd.get("content") or {}).get("text", "")
             if text:
+                self.stream_end.emit()
                 self.user_replay.emit(text)
         elif kind in ("tool_call", "tool_call_update"):
             status = upd.get("status") or ""
@@ -319,10 +346,11 @@ class AcpClient(QObject):
 
     # --- user actions ---
     def send_prompt(self, text: str, image_b64: str | None = None) -> None:
-        if self.running:
-            return
-        self.running = True
-        self._turn_text_chunks = []
+        with self._state_lock:
+            if self._running:
+                return
+            self._running = True
+            self._turn_text_chunks = []
         self.busy.emit(True)
         threading.Thread(target=self._prompt_thread, args=(text, image_b64), daemon=True).start()
 
@@ -340,28 +368,37 @@ class AcpClient(QObject):
                 log_error(f"ACP prompt error: {msg}")
                 self.error_message.emit(msg)
             else:
-                self.turn_finished.emit("".join(self._turn_text_chunks))
+                with self._state_lock:
+                    full_text = "".join(self._turn_text_chunks)
+                self.turn_finished.emit(full_text)
         except Exception as e:
             self.stream_end.emit()
             log_error(f"ACP prompt exception: {e}")
             self.error_message.emit(str(e))
         finally:
-            self.running = False
+            with self._state_lock:
+                self._running = False
             self.busy.emit(False)
 
-    def reply_permission(self, raw_id, option_id: str | None) -> None:
-        if raw_id not in self._open_permissions:
-            return
-        self._open_permissions.discard(raw_id)
+    def reply_permission(self, raw_id, option_id: str | None) -> bool:
+        with self._state_lock:
+            if raw_id not in self._open_permissions:
+                return False
+            self._open_permissions.discard(raw_id)
         outcome = {"outcome": "cancelled"} if option_id is None else {"outcome": "selected", "optionId": option_id}
         try:
             self._send_json({"jsonrpc": "2.0", "id": raw_id, "result": {"outcome": outcome}})
         except Exception as e:
             log_error(f"reply_permission error: {e}")
+        return True
 
     def cancel(self) -> None:
-        for pid in list(self._open_permissions):
+        with self._state_lock:
+            pending = list(self._open_permissions)
+        for pid in pending:
             self.reply_permission(pid, None)
+        if pending:
+            self.permissions_cleared.emit()
         if self.session_id and self.proc and self.proc.poll() is None:
             try:
                 self._send_json({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session_id}})
@@ -377,10 +414,9 @@ class AcpClient(QObject):
                     self.error_message.emit(r["error"].get("message", "Failed to switch model"))
                     return
                 self.current_model_id = model_id
-                self.cfg["model"] = model_id
-                stored = load_config()
-                stored["model"] = model_id
-                save_config(stored)
+                with self._state_lock:
+                    self.cfg["model"] = model_id
+                update_config({"model": model_id})
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
                 self.info_message.emit(f"Model: {label or model_id}")
             except Exception as e:
@@ -397,10 +433,9 @@ class AcpClient(QObject):
                     self.error_message.emit(r["error"].get("message", "Failed to switch mode"))
                     return
                 self.current_mode_id = mode_id
-                self.cfg["mode"] = mode_id
-                stored = load_config()
-                stored["mode"] = mode_id
-                save_config(stored)
+                with self._state_lock:
+                    self.cfg["mode"] = mode_id
+                update_config({"mode": mode_id})
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
                 self.info_message.emit(f"Mode: {label or mode_id}")
             except Exception as e:
@@ -411,12 +446,13 @@ class AcpClient(QObject):
     def new_session(self) -> None:
         if self.running:
             return
-        self._open_permissions.clear()
+        self._clear_permissions()
 
         def work():
             try:
                 self._ensure_connected()
-                cwd = self.cfg.get("cwd") or str(Path.home())
+                with self._state_lock:
+                    cwd = self.cfg.get("cwd") or str(Path.home())
                 r = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
                 if "error" in r:
                     self.error_message.emit(r["error"].get("message", "Failed to create chat"))
@@ -437,23 +473,27 @@ class AcpClient(QObject):
                 r = self._rpc("session/list", {}, timeout=15.0)
                 if "error" in r:
                     self.error_message.emit(r["error"].get("message", "Failed to load history"))
+                    self.sessions_failed.emit()
                     return
                 sessions = (r.get("result") or {}).get("sessions") or []
                 self.sessions_loaded.emit(sessions[:15])
             except Exception as e:
                 self.error_message.emit(str(e))
+                self.sessions_failed.emit()
 
         threading.Thread(target=work, daemon=True).start()
 
     def load_session(self, session_id: str, cwd: str) -> None:
         if self.running:
             return
-        self._open_permissions.clear()
+        self._clear_permissions()
 
         def work():
             try:
                 self._ensure_connected()
-                target_cwd = cwd if cwd and Path(cwd).is_dir() else (self.cfg.get("cwd") or str(Path.home()))
+                with self._state_lock:
+                    default_cwd = self.cfg.get("cwd") or str(Path.home())
+                target_cwd = cwd if cwd and Path(cwd).is_dir() else default_cwd
                 r = self._rpc(
                     "session/load",
                     {"sessionId": session_id, "cwd": target_cwd, "mcpServers": []},
