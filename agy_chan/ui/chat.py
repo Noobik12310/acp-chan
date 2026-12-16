@@ -487,8 +487,9 @@ class ChatWindow(QWidget):
                 if len(title) > 46:
                     title = title[:46] + "…"
                 mark = "✓ " if sid == self.client.session_id else "   "
+                cwd = s.get("cwd", "")
                 act = QAction(f"{mark}{title}", m)
-                act.triggered.connect(lambda _=False, i=sid, c=s.get("cwd", ""): self._open_session(i, c))
+                act.triggered.connect(lambda _=False, i=sid, c=cwd: self._open_session(i, c))
                 m.addAction(act)
         m.exec(self.hist_btn.mapToGlobal(QPoint(0, self.hist_btn.height() + 4)))
 
