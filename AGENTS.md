@@ -1,0 +1,58 @@
+# AGENTS.md — Agy-chan
+
+PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated anime mascot (Python 3.11+, GPL-3.0, Windows 10/11 & Linux / Hyprland 0.57+).
+
+## Module Map
+- `agy_chan.py` / `agy_chan.pyw` — thin root entrypoints (`agy_chan.pyw` imports `main` from `agy_chan/__init__.py` for console-less `pythonw.exe`).
+- `agy_chan/__init__.py` — `APP_ID`, `__version__`, `IS_WINDOWS`, `ROOT_DIR`, lazy `main()`.
+- `agy_chan/config.py` — OS paths (`%APPDATA%` / `$XDG_CONFIG_HOME`), `config.json`, `log_error()`.
+- `agy_chan/acp_client.py` — `find_agy_binary()`, `AcpClient` (NDJSON JSON-RPC 2.0 over `agy acp` stdio).
+- `agy_chan/ipc.py` — `send_ipc()`, `IpcServer` (`QLocalServer` single-instance control).
+- `agy_chan/app.py` — `App` wiring, `install_crash_guard()`, CLI `main()`.
+- `agy_chan/backends/` — `base.py` (`PlatformBackend`), `hyprland.py` (`HyprlandBackend`), `windows.py` (`WindowsBackend`), `__init__.py` (`get_backend()`).
+- `agy_chan/ui/` — `sprites.py` (`SpriteSet`, hit masks, `build_app_icon`), `effects.py`, `mascot.py` (`MascotWindow`, `MascotCanvas`), `peek_stage.py` (`PeekStage`), `widgets.py` (`STYLE`, `MessageView`, `Input`), `chat.py` (`ChatWindow`).
+- `hypr-agy-chan.lua` — Hyprland 0.57+ Lua-only config (`hl.window_rule` for `Agy-chan` `10x10` and `Agy-chan Chat` `270x355`, autostart, `SUPER+SHIFT+A`).
+- `install_windows.ps1` — PyQt6 check/install, `agy-chan.ico` build, Start Menu `.lnk` (`pythonw.exe agy_chan.pyw`), optional `-Autostart`.
+
+## Architectural Invariants & Pitfalls
+- **Package vs root script:** `agy_chan/` shadows `agy_chan.py` on import; keep `main()` exported in `agy_chan/__init__.py` so `agy_chan.pyw` stays unbroken.
+- **Strict OS isolation:** `get_backend()` lazily imports `.windows` or `.hyprland` by `sys.platform`. Keep `winreg`/`ctypes.wintypes` strictly inside `backends/windows.py` and Hyprland IPC inside `backends/hyprland.py`.
+- **PyQt6 threading:** never touch Qt widgets directly from background threads (e.g., `AcpClient` reader); always marshal UI updates via `pyqtSignal` and avoid blocking the main GUI thread with synchronous subprocesses.
+- **ACP protocol (`acp_client.py`):**
+  - Spawns `agy acp` (`CREATE_NO_WINDOW` on Windows) over stdio NDJSON JSON-RPC 2.0.
+  - Lifecycle: `initialize` (`protocolVersion: 1`) → `session/new` → apply saved `session/set_model` / `session/set_mode`.
+  - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
+- **Single-instance IPC (`ipc.py`):** socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
+- **Hyprland 0.57+ backend (`backends/hyprland.py`):**
+  - **Lua-only:** do not add or migrate to legacy `hyprland.conf` syntax.
+  - **Window titles are contracts:** `Agy-chan` (`10x10` anchor) and `Agy-chan Chat` (`270x355` card) must match `hypr-agy-chan.lua` and `_hypr_window_pos` / `_hypr_move_window`.
+  - **Popups, not subsurfaces:** `MascotCanvas` and `PeekStage` use `Qt.WindowType.ToolTip` (`xdg_popup`) to stay out of `j/clients` and receive pointer input outside the parent rect.
+  - **Input mask:** use `QWindow.setMask()` (`set_input_mask`), never `QWidget.setMask()` (breaks `WA_TranslucentBackground` on Wayland).
+  - **Drag & position sync:** `_PopupWindowDrag` moves the parent via `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` (`eval hl.dispatch(hl.dsp.window.move(...))`). `restore_window_pos` (`15/60/160ms`) and `recenter_if_slid` (`260/450ms`) compensate for `xdg_toplevel` recreation and open-animation `SLIDE_X`.
+  - **Screenshots:** requires `grim` in `PATH`.
+- **Windows backend (`backends/windows.py`):**
+  - Under `pythonw.exe`, `sys.stdout` and `sys.stderr` can be `None` — never assume a console exists.
+  - `MascotWindow` (`188x184`) and `ChatWindow` (`270x462` with embedded `PeekStage` + `QSizeGrip`) use `WindowStaysOnTopHint | Tool` + `WA_TranslucentBackground` (`set_input_mask` is a no-op).
+  - Global hotkey via Win32 `RegisterHotKey` (`Win+Shift+A`, fallback `Ctrl+Alt+A`); tray toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; screenshots via `QScreen.grabWindow(0)` to JPEG `QBuffer`.
+- **Idle CPU:** `MascotWindow._timer` and `PeekStage._timer` stop in `hideEvent`.
+
+## Workflow, Security & Git Rules
+- Stay strictly scoped to the user's current task — do not refactor unrelated modules or change UI/features unless requested.
+- Never log user prompts, chat contents, tokens, or screenshots.
+- Git: make clean, focused local commits only when asked. Never `git push` or create GitHub releases unless explicitly instructed.
+
+## Local Verification & Run
+```bash
+# Syntax check
+python3 -m compileall -q agy_chan agy_chan.py agy_chan.pyw
+
+# Entrypoint & lazy backend check (Linux)
+python3 agy_chan.py --version && python3 agy_chan.pyw --version
+XDG_CONFIG_HOME=/tmp/agy-test QT_QPA_PLATFORM=offscreen python3 -c \
+  "import sys; from agy_chan.app import App; assert 'agy_chan.backends.windows' not in sys.modules"
+
+# Run / control instance
+python3 agy_chan.py            # start (mascot in corner)
+python3 agy_chan.py --toggle   # show/hide chat
+python3 agy_chan.py --quit     # clean exit (do not use `pkill -f agy_chan.py`)
+```
