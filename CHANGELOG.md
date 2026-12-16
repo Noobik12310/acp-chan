@@ -4,9 +4,10 @@ All notable changes to **Agy-chan** are documented in this file.
 
 ## [0.0.1a] — 2026-12-16
 
-Cleanup branch from `v0.0.1`.
+Cleanup and modular refactor release.
 
 ### Changed
+- Split monolithic `agy_chan.py` into the modular `agy_chan/` package (`config`, `acp_client`, `ipc`, `backends/`, `ui/`, `app`) with lazy OS backend loading and thin `agy_chan.py` / `agy_chan.pyw` entrypoints.
 - Removed legacy v1 `agy-chan.svg` icon and replaced it with a mascot-based `assets/icon.png` (`256×256`).
 - Avoided double-loading `SpriteSet` at startup and skipped sprite loading on fast IPC `--toggle`/`--show`/`--quit` calls.
 
