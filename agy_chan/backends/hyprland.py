@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import socket
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from PyQt6.QtCore import QPoint, QTimer
+from PyQt6.QtCore import QObject, QPoint, QTimer, pyqtSignal
 from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QWidget
 
@@ -19,6 +21,18 @@ from .base import PlatformBackend
 
 if TYPE_CHECKING:
     from ..app import App
+
+log = logging.getLogger(__name__)
+
+# Must match window rules in hypr-agy-chan.lua.
+_ALLOWED_WINDOW_TITLES = frozenset({"Agy-chan", "Agy-chan Chat"})
+_DEFAULT_MASCOT_OFFSET = (30, 66)
+_DEFAULT_CHAT_OFFSET = (271, 501)
+_CHAT_MASCOT_DX = 29
+_CHAT_MASCOT_DY = 80
+_CHAT_CLAMP_TOP = 108
+_MASCOT_CLAMP_LEFT = 182
+_MASCOT_CLAMP_TOP = 178
 
 
 def _hypr_socket_cmd(cmd: str) -> str:
@@ -70,7 +84,28 @@ def _hypr_window_pos(title: str) -> tuple[int, int] | None:
 
 
 def _hypr_move_window(title: str, x: int, y: int) -> None:
-    _hypr_socket_cmd(f'eval hl.dispatch(hl.dsp.window.move({{x={x}, y={y}, window="title:^{title}$"}}))')
+    if title not in _ALLOWED_WINDOW_TITLES:
+        log.warning("Refused Hyprland move for disallowed window title")
+        return
+    ix, iy = int(x), int(y)
+    _hypr_socket_cmd(f'eval hl.dispatch(hl.dsp.window.move({{x={ix}, y={iy}, window="title:^{title}$"}}))')
+
+
+def _hypr_active_monitor_name() -> str | None:
+    raw = _hypr_socket_cmd("j/monitors")
+    if not raw:
+        return None
+    try:
+        mons = json.loads(raw)
+        mon = next((m for m in mons if m.get("focused")), mons[0] if mons else None)
+        if not mon:
+            return None
+        name = mon.get("name")
+        if isinstance(name, str) and name and not name.startswith("-"):
+            return name
+    except Exception:
+        pass
+    return None
 
 
 def _hypr_monitor_bounds() -> tuple[int, int, int, int] | None:
@@ -143,10 +178,19 @@ class _PopupWindowDrag:
         return was_click
 
 
+class _ScreenshotBridge(QObject):
+    """Marshals background screenshot capture results back onto the Qt GUI thread."""
+
+    finished = pyqtSignal(object, object)
+
+
 class HyprlandBackend(PlatformBackend):
     """Wayland / Hyprland backend using wl_surface input masks, Hyprland IPC, and grim."""
 
     is_windows = False
+
+    def __init__(self) -> None:
+        self._active_bridges: set[_ScreenshotBridge] = set()
 
     def set_input_mask(self, widget: QWidget, region: QRegion) -> None:
         wh = widget.windowHandle()
@@ -163,7 +207,7 @@ class HyprlandBackend(PlatformBackend):
         ax, ay, aw, ah = area
         cw, ch = app.chat.width(), app.chat.height()
         cx = max(ax + 4, min(x, ax + aw - cw - 4))
-        cy = max(ay + 108, min(y, ay + ah - ch - 4))
+        cy = max(ay + _CHAT_CLAMP_TOP, min(y, ay + ah - ch - 4))
         return cx, cy
 
     def clamp_mascot_pos(self, app: App, x: int, y: int) -> tuple[int, int]:
@@ -171,8 +215,8 @@ class HyprlandBackend(PlatformBackend):
         if area is None:
             return x, y
         ax, ay, aw, ah = area
-        bx = max(ax + 182, min(x, ax + aw - 14))
-        by = max(ay + 178, min(y, ay + ah - 14))
+        bx = max(ax + _MASCOT_CLAMP_LEFT, min(x, ax + aw - 14))
+        by = max(ay + _MASCOT_CLAMP_TOP, min(y, ay + ah - 14))
         return bx, by
 
     def restore_window_pos(self, title: str, pos: tuple[int, int] | None) -> None:
@@ -194,8 +238,8 @@ class HyprlandBackend(PlatformBackend):
         else:
             new_bx, new_by = self.clamp_mascot_pos(
                 app,
-                new_cx + (app.chat.width() - 29),
-                new_cy + (app.chat.height() + 80),
+                new_cx + (app.chat.width() - _CHAT_MASCOT_DX),
+                new_cy + (app.chat.height() + _CHAT_MASCOT_DY),
             )
         app._chat_pos = (new_cx, new_cy)
         app._mascot_pos = (new_bx, new_by)
@@ -207,8 +251,8 @@ class HyprlandBackend(PlatformBackend):
                 bx, by = pos
                 cx, cy = self.clamp_chat_pos(
                     app,
-                    bx - (app.chat.width() - 29),
-                    by - (app.chat.height() + 80),
+                    bx - (app.chat.width() - _CHAT_MASCOT_DX),
+                    by - (app.chat.height() + _CHAT_MASCOT_DY),
                 )
                 app._mascot_pos = (bx, by)
                 app._chat_pos = (cx, cy)
@@ -222,8 +266,8 @@ class HyprlandBackend(PlatformBackend):
 
     def reset_positions(self, app: App) -> None:
         mx, my, mw, mh = _hypr_monitor_bounds() or (0, 0, 1920, 1080)
-        app._mascot_pos = (mx + mw - 30, my + mh - 66)
-        app._chat_pos = (mx + mw - 271, my + mh - 501)
+        app._mascot_pos = (mx + mw - _DEFAULT_MASCOT_OFFSET[0], my + mh - _DEFAULT_MASCOT_OFFSET[1])
+        app._chat_pos = (mx + mw - _DEFAULT_CHAT_OFFSET[0], my + mh - _DEFAULT_CHAT_OFFSET[1])
         if app.chat.isVisible():
             _hypr_move_window("Agy-chan Chat", *app._chat_pos)
             QTimer.singleShot(40, lambda: app.chat.peek_stage.recenter_if_slid())
@@ -239,7 +283,39 @@ class HyprlandBackend(PlatformBackend):
         fd, path = tempfile.mkstemp(suffix=".jpg", prefix="agy-chan-")
         os.close(fd)
         try:
-            subprocess.run(["grim", "-t", "jpeg", "-q", "75", path], check=True, timeout=10)
-            return base64.b64encode(Path(path).read_bytes()).decode()
+            mon_name = _hypr_active_monitor_name()
+            if mon_name:
+                try:
+                    subprocess.run(["grim", "-o", mon_name, "-t", "jpeg", "-q", "75", path], check=True, timeout=10)
+                except subprocess.CalledProcessError:
+                    subprocess.run(["grim", "-t", "jpeg", "-q", "75", path], check=True, timeout=10)
+            else:
+                subprocess.run(["grim", "-t", "jpeg", "-q", "75", path], check=True, timeout=10)
+            return base64.b64encode(Path(path).read_bytes()).decode("ascii")
         finally:
             Path(path).unlink(missing_ok=True)
+
+    def capture_screenshot_async(
+        self,
+        ref_point: QPoint,
+        on_done: Callable[[str | None, str | None], None],
+    ) -> None:
+        bridge = _ScreenshotBridge()
+        self._active_bridges.add(bridge)
+
+        def handle(data: str | None, err: str | None) -> None:
+            self._active_bridges.discard(bridge)
+            bridge.deleteLater()
+            on_done(data, err)
+
+        bridge.finished.connect(handle)
+
+        def worker() -> None:
+            try:
+                data = self.capture_screenshot(ref_point)
+            except Exception as e:
+                bridge.finished.emit(None, str(e))
+                return
+            bridge.finished.emit(data, None)
+
+        threading.Thread(target=worker, daemon=True).start()

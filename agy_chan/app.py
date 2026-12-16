@@ -11,8 +11,8 @@ from PyQt6.QtWidgets import QApplication
 from . import APP_ID, IS_WINDOWS, __version__
 from .acp_client import AcpClient
 from .backends import get_backend
-from .config import ensure_logging, load_config, log_error, setup_logging
-from .ipc import IpcServer, send_ipc
+from .config import ensure_logging, load_config, setup_logging
+from .ipc import InstanceLock, IpcServer, send_ipc
 from .ui.chat import ChatWindow
 from .ui.mascot import MascotWindow
 from .ui.sprites import SpriteSet, build_app_icon
@@ -34,6 +34,7 @@ class App:
         self.chat = ChatWindow(self.client, self.cfg, self.sprites)
         self.mascot = MascotWindow(self.sprites)
         self._suppress_mascot_on_hide = False
+        self._capturing_screenshot = False
         self._call_reason = ""
         self._mascot_pos: tuple[int, int] | None = None
         self._chat_pos: tuple[int, int] | None = None
@@ -107,6 +108,7 @@ class App:
     def quit(self) -> None:
         log.info("Shutting down %s cleanly", APP_ID)
         self._suppress_mascot_on_hide = True
+        self.ipc.close()
         self.backend.cleanup_app(self)
         self.client.shutdown()
         self.mascot._allow_close = True
@@ -129,29 +131,33 @@ class App:
             self.show_chat()
 
     def take_screenshot_then_send(self, text: str) -> None:
-        """Hide chat (without showing mascot), capture screen, restore chat."""
+        """Hide chat (without showing mascot), capture screen asynchronously, restore chat."""
+        if self._capturing_screenshot or self.client.running:
+            return
+        self._capturing_screenshot = True
         was_visible = self.chat.isVisible()
         ref_point = self.chat.geometry().center() if was_visible else self.mascot.geometry().center()
         self._suppress_mascot_on_hide = True
         self.chat.hide()
         self.mascot.hide()
 
-        def grab() -> None:
-            data = None
-            try:
-                data = self.backend.capture_screenshot(ref_point)
-            except Exception as e:
-                self.chat.add_message("error", f"Screenshot failed: {e}")
+        def finish(data: str | None, error: str | None) -> None:
+            self._capturing_screenshot = False
             self._suppress_mascot_on_hide = False
             if was_visible:
                 self.show_chat()
             else:
                 self.backend.show_mascot_at_saved_pos(self)
-            if data:
-                self.chat.add_message("info", "📷 screenshot attached")
+            if error or not data:
+                self.chat.add_message("error", f"Screenshot failed: {error or 'empty capture'} (message not sent)")
+                if not self.chat.input.toPlainText().strip():
+                    self.chat.input.setPlainText(text)
+                return
+            self.chat.add_message("user", f"{text}  📷")
+            self.chat.add_message("info", "📷 screenshot attached")
             self.client.send_prompt(text, data)
 
-        QTimer.singleShot(350, grab)
+        QTimer.singleShot(350, lambda: self.backend.capture_screenshot_async(ref_point, finish))
 
 
 def install_crash_guard() -> None:
@@ -226,25 +232,32 @@ def main() -> int:
     qapp.setApplicationName(APP_ID)
     qapp.setQuitOnLastWindowClosed(False)
 
-    if arg in ("--toggle", "--show", "--quit"):
-        if send_ipc(arg[2:]):
-            return 0
-        if arg == "--quit":
-            return 0
-    elif send_ipc("show"):
+    ipc_cmd = arg[2:] if arg in ("--toggle", "--show", "--quit") else "show"
+    if send_ipc(ipc_cmd):
+        return 0
+    if arg == "--quit":
         return 0
 
-    setup_logging(debug=debug)
-    install_crash_guard()
-    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    log.info("Starting %s %s (platform=%s, python=%s, debug=%s)", APP_ID, __version__, sys.platform, py_ver, debug)
+    lock = InstanceLock()
+    if not lock.acquire(timeout_ms=100):
+        # Another instance holds the lock (busy or starting up); retry forwarding instead of hijacking its socket.
+        send_ipc(ipc_cmd, timeout_ms=1000)
+        return 0
 
-    _app = App(qapp)
-    icon = build_app_icon(_app.sprites)
-    if not icon.isNull():
-        qapp.setWindowIcon(icon)
-    if arg in ("--toggle", "--show"):
-        _app.show_chat()
-    code = qapp.exec()
-    log.info("Exited %s (code=%s)", APP_ID, code)
-    return code
+    try:
+        setup_logging(debug=debug)
+        install_crash_guard()
+        py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        log.info("Starting %s %s (platform=%s, python=%s, debug=%s)", APP_ID, __version__, sys.platform, py_ver, debug)
+
+        _app = App(qapp)
+        icon = build_app_icon(_app.sprites)
+        if not icon.isNull():
+            qapp.setWindowIcon(icon)
+        if arg in ("--toggle", "--show"):
+            _app.show_chat()
+        code = qapp.exec()
+        log.info("Exited %s (code=%s)", APP_ID, code)
+        return code
+    finally:
+        lock.release()

@@ -1,11 +1,19 @@
 """Compact floating chat window with tool cards, permissions, and PeekStage."""
 from __future__ import annotations
 
+from typing import Callable
+
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizeGrip,
-    QVBoxLayout, QWidget,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QSizeGrip,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .. import IS_WINDOWS
@@ -13,6 +21,23 @@ from ..acp_client import AcpClient
 from .peek_stage import PeekStage
 from .sprites import SpriteSet
 from .widgets import STYLE, ChatScrollArea, Input, MessageView
+
+
+class _HeaderBar(QWidget):
+    """Draggable chat header bar without monkey-patching QWidget event handlers."""
+
+    def __init__(self, owner: ChatWindow):
+        super().__init__(objectName="header")
+        self._owner = owner
+
+    def mousePressEvent(self, e) -> None:
+        self._owner._header_mouse_press(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        self._owner._header_mouse_move(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._owner._header_mouse_release(e)
 
 
 class ChatWindow(QWidget):
@@ -23,15 +48,25 @@ class ChatWindow(QWidget):
     permission_answered = pyqtSignal()
     call_acknowledged = pyqtSignal()
 
+    PERMISSION_CLICK_GUARD_MS = 350
+    STREAM_RENDER_INTERVAL_MS = 40
+    HYPR_DEFAULT_SIZE = (270, 355)
+    WIN_DEFAULT_SIZE = (270, 463)
+
     def __init__(self, client: AcpClient, cfg: dict, sprites: SpriteSet):
         super().__init__()
         self.client, self.cfg = client, cfg
         self._allow_close = False
         self._stream_lbl: MessageView | None = None
         self._stream_buf = ""
+        self._stream_dirty = False
+        self._stream_timer = QTimer(self)
+        self._stream_timer.setSingleShot(True)
+        self._stream_timer.timeout.connect(self._flush_stream)
         self._tool_widgets: dict[str, MessageView] = {}
         self._bubbles: list[tuple[MessageView, str]] = []
         self._cards: list[tuple[QFrame, MessageView | None]] = []
+        self._pending_permissions: list[Callable[[], None]] = []
         self._models: list[dict] = []
         self._cur_model = cfg.get("model", "")
         self._modes: list[dict] = []
@@ -48,12 +83,12 @@ class ChatWindow(QWidget):
             )
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setMinimumSize(250, 358)
-            self.resize(270, 463)
+            self.resize(*self.WIN_DEFAULT_SIZE)
         else:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setMinimumSize(250, 250)
-            self.resize(270, 355)
+            self.resize(*self.HYPR_DEFAULT_SIZE)
         self.setStyleSheet(STYLE)
 
         self._win_drag_press: QPoint | None = None
@@ -76,7 +111,7 @@ class ChatWindow(QWidget):
         card_layout.setSpacing(0)
 
         # compact single-line header (~32px)
-        header = QWidget(objectName="header")
+        header = _HeaderBar(self)
         hl = QHBoxLayout(header)
         hl.setContentsMargins(8, 4, 6, 4)
         hl.setSpacing(4)
@@ -106,9 +141,6 @@ class ChatWindow(QWidget):
         for b in (self.hist_btn, self.new_btn, reset_btn, hide_btn):
             b.setFixedSize(24, 24)
             hl.addWidget(b)
-        header.mousePressEvent = self._header_mouse_press
-        header.mouseMoveEvent = self._header_mouse_move
-        header.mouseReleaseEvent = self._header_mouse_release
         card_layout.addWidget(header)
 
         # messages
@@ -166,6 +198,8 @@ class ChatWindow(QWidget):
         client.busy.connect(self.set_busy)
         client.status_hint.connect(self._on_status_hint)
         client.sessions_loaded.connect(self._show_history_menu)
+        client.sessions_failed.connect(self._on_history_failed)
+        client.permissions_cleared.connect(self._on_permissions_cleared)
 
         self.add_message("info", "Connecting to Antigravity…")
 
@@ -209,19 +243,28 @@ class ChatWindow(QWidget):
         return view
 
     def _clear_messages(self) -> None:
+        self._stream_timer.stop()
         self._stream_lbl = None
         self._stream_buf = ""
+        self._stream_dirty = False
+        self._on_permissions_cleared()
         self._tool_widgets.clear()
         self._bubbles.clear()
         self._cards.clear()
         while self.msgs.count() > 1:
             item = self.msgs.takeAt(1)
             lay = item.layout()
-            if lay:
+            if lay is not None:
                 while lay.count():
-                    w = lay.takeAt(0).widget()
-                    if w:
+                    child = lay.takeAt(0)
+                    w = child.widget()
+                    if w is not None:
                         w.deleteLater()
+                lay.deleteLater()
+            else:
+                w = item.widget()
+                if w is not None:
+                    w.deleteLater()
 
     # --- ACP events ---
     def _refresh_model_btn(self) -> None:
@@ -246,15 +289,28 @@ class ChatWindow(QWidget):
             self.add_message("info", "Ready. Ask anything or give a task. 📷 — share screen.")
 
     def _on_stream_delta(self, chunk: str) -> None:
-        if self._stream_lbl is None:
+        first_chunk = self._stream_lbl is None
+        if first_chunk:
             self._stream_buf = ""
             self._stream_lbl = self.add_message("assistant", "")
         self._stream_buf += chunk
-        self._stream_lbl.set_content(self._stream_buf)
+        self._stream_dirty = True
+        if first_chunk or self.STREAM_RENDER_INTERVAL_MS <= 0:
+            self._flush_stream()
+        elif not self._stream_timer.isActive():
+            self._stream_timer.start(self.STREAM_RENDER_INTERVAL_MS)
+
+    def _flush_stream(self) -> None:
+        if self._stream_lbl is not None and self._stream_dirty:
+            self._stream_lbl.set_content(self._stream_buf)
+            self._stream_dirty = False
 
     def _on_stream_end(self) -> None:
+        self._stream_timer.stop()
+        self._flush_stream()
         self._stream_lbl = None
         self._stream_buf = ""
+        self._stream_dirty = False
 
     def _on_status_hint(self, hint: str) -> None:
         if self.client.running:
@@ -289,7 +345,7 @@ class ChatWindow(QWidget):
         v.addWidget(lbl)
         code: MessageView | None = None
         if preview:
-            code = MessageView("tool", preview)
+            code = MessageView("tool", preview, max_height=160)
             code.sync_size(max(80, card_max - 20))
             v.addWidget(code)
         self._cards.append((card, code))
@@ -303,6 +359,30 @@ class ChatWindow(QWidget):
                 {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
             ]
 
+        resolved = False
+
+        def mark_cancelled() -> None:
+            nonlocal resolved
+            if resolved:
+                return
+            resolved = True
+            for b in buttons:
+                b.setEnabled(False)
+            lbl.setText(f"{head} (cancelled)")
+
+        def choose(clicked_btn: QPushButton, opt_id: str, chosen_text: str) -> None:
+            nonlocal resolved
+            if resolved:
+                return
+            resolved = True
+            for b in buttons:
+                b.setEnabled(False)
+            if self.client.reply_permission(raw_id, opt_id):
+                clicked_btn.setText(f"✓ {chosen_text}")
+            else:
+                clicked_btn.setText(f"{chosen_text} (expired)")
+            self.permission_answered.emit()
+
         for opt in options:
             oid = opt.get("optionId", "")
             okind = opt.get("kind", "")
@@ -311,24 +391,37 @@ class ChatWindow(QWidget):
             btn = QPushButton(text)
             if obj_name:
                 btn.setObjectName(obj_name)
+            if self.PERMISSION_CLICK_GUARD_MS > 0:
+                btn.setEnabled(False)
             btn.clicked.connect(lambda _=False, b=btn, o=oid, lb=text: choose(b, o, lb))
             buttons.append(btn)
             h.addWidget(btn)
         v.addLayout(h)
 
-        def choose(clicked_btn: QPushButton, opt_id: str, chosen_text: str):
-            for b in buttons:
-                b.setEnabled(False)
-            clicked_btn.setText(f"✓ {chosen_text}")
-            self.client.reply_permission(raw_id, opt_id)
-            self.permission_answered.emit()
+        self._pending_permissions.append(mark_cancelled)
+
+        if self.PERMISSION_CLICK_GUARD_MS > 0:
+            guard_timer = QTimer(card)
+            guard_timer.setSingleShot(True)
+
+            def enable_buttons() -> None:
+                if not resolved:
+                    for b in buttons:
+                        b.setEnabled(True)
+
+            guard_timer.timeout.connect(enable_buttons)
+            guard_timer.start(self.PERMISSION_CLICK_GUARD_MS)
 
         self._add_row(card)
         if self.isVisible():
+            # Raise without stealing keyboard focus so in-flight Enter/Space cannot approve a tool.
             self.raise_()
-            self.activateWindow()
-            if buttons:
-                buttons[0].setFocus()
+
+    def _on_permissions_cleared(self) -> None:
+        pending = self._pending_permissions[:]
+        self._pending_permissions.clear()
+        for cancel_cb in pending:
+            cancel_cb()
 
     # --- menus & actions ---
     def _model_display(self, model_id: str) -> str:
@@ -377,6 +470,9 @@ class ChatWindow(QWidget):
         self.hist_btn.setEnabled(False)
         self.client.list_sessions()
 
+    def _on_history_failed(self) -> None:
+        self.hist_btn.setEnabled(not self.client.running)
+
     def _show_history_menu(self, sessions: list) -> None:
         self.hist_btn.setEnabled(not self.client.running)
         m = QMenu(self)
@@ -424,10 +520,10 @@ class ChatWindow(QWidget):
         self.input.clear()
         shot = self.shot_btn.isChecked()
         self.shot_btn.setChecked(False)
-        self.add_message("user", text + ("  📷" if shot else ""))
         if shot:
             self.screenshot_send_requested.emit(text)
         else:
+            self.add_message("user", text)
             self.client.send_prompt(text)
 
     def new_chat(self):
@@ -455,7 +551,9 @@ class ChatWindow(QWidget):
                 self._win_drag_press = e.globalPosition().toPoint()
                 self._win_drag_origin = self.pos()
             else:
-                self.windowHandle().startSystemMove()
+                wh = self.windowHandle()
+                if wh is not None:
+                    wh.startSystemMove()
 
     def _header_mouse_move(self, e) -> None:
         if IS_WINDOWS and self._win_drag_press is not None and self._win_drag_origin is not None:

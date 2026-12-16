@@ -51,7 +51,8 @@ def _set_win_autostart(enabled: bool) -> None:
                 exe = Path(sys.executable)
                 pythonw = exe.with_name("pythonw.exe")
                 launcher = str(pythonw if pythonw.exists() else exe)
-                entry = (ROOT_DIR / "agy_chan.py").resolve()
+                pyw = (ROOT_DIR / "agy_chan.pyw").resolve()
+                entry = pyw if pyw.exists() else (ROOT_DIR / "agy_chan.py").resolve()
                 winreg.SetValueEx(k, _WIN_RUN_NAME, 0, winreg.REG_SZ, f'"{launcher}" "{entry}"')
             else:
                 try:
@@ -235,7 +236,11 @@ class WindowsBackend(PlatformBackend):
     def _on_autostart_toggled(self, checked: bool) -> None:
         _set_win_autostart(checked)
         if self._tray_autostart_act is not None:
-            self._tray_autostart_act.setChecked(_win_autostart_enabled())
+            prev = self._tray_autostart_act.blockSignals(True)
+            try:
+                self._tray_autostart_act.setChecked(_win_autostart_enabled())
+            finally:
+                self._tray_autostart_act.blockSignals(prev)
 
     def cleanup_app(self, app: App) -> None:
         if self._hotkey is not None:

@@ -1,7 +1,7 @@
 """Base interface for platform backends (Windows vs Linux/Hyprland)."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QRegion
@@ -57,3 +57,16 @@ class PlatformBackend:
 
     def capture_screenshot(self, ref_point: QPoint) -> str:
         raise NotImplementedError
+
+    def capture_screenshot_async(
+        self,
+        ref_point: QPoint,
+        on_done: Callable[[str | None, str | None], None],
+    ) -> None:
+        """Capture screenshot and invoke on_done(b64_data, error_msg) on the GUI thread."""
+        try:
+            data = self.capture_screenshot(ref_point)
+        except Exception as e:
+            on_done(None, str(e))
+            return
+        on_done(data, None)

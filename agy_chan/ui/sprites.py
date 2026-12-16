@@ -74,7 +74,6 @@ class SpriteSet:
         return self._regions[key]
 
 
-
 def build_app_icon(sprites: SpriteSet) -> QIcon:
     """Build a square app/tray icon from the mascot sprite."""
     pm = sprites.get("sit_idle")

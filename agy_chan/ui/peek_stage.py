@@ -12,7 +12,10 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 from .. import IS_WINDOWS
 from ..backends import get_backend, set_input_mask
 from .effects import (
-    draw_call_burst, draw_call_pill, draw_done_sparkles, draw_sparkles,
+    draw_call_burst,
+    draw_call_pill,
+    draw_done_sparkles,
+    draw_sparkles,
     draw_thought_cloud,
 )
 from .sprites import SpriteSet

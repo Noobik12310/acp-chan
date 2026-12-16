@@ -1,12 +1,16 @@
 """Lazy platform backend loader (imports only the active OS backend)."""
 from __future__ import annotations
 
+import logging
+import os
+
 from PyQt6.QtGui import QRegion
 from PyQt6.QtWidgets import QWidget
 
 from .. import IS_WINDOWS
 from .base import PlatformBackend
 
+log = logging.getLogger(__name__)
 _BACKEND: PlatformBackend | None = None
 
 
@@ -18,6 +22,10 @@ def get_backend() -> PlatformBackend:
 
             _BACKEND = WindowsBackend()
         else:
+            if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+                log.warning(
+                    "HYPRLAND_INSTANCE_SIGNATURE is not set; Hyprland IPC window positioning is disabled."
+                )
             from .hyprland import HyprlandBackend
 
             _BACKEND = HyprlandBackend()
