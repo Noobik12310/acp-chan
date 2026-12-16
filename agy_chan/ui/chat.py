@@ -1,0 +1,515 @@
+"""Compact floating chat window with tool cards, permissions, and PeekStage."""
+from __future__ import annotations
+
+from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QAction
+from PyQt6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizeGrip,
+    QVBoxLayout, QWidget,
+)
+
+from .. import IS_WINDOWS
+from ..acp_client import AcpClient
+from .peek_stage import PeekStage
+from .sprites import SpriteSet
+from .widgets import STYLE, ChatScrollArea, Input, MessageView
+
+
+class ChatWindow(QWidget):
+    screenshot_send_requested = pyqtSignal(str)
+    reset_position_requested = pyqtSignal()
+    about_to_hide = pyqtSignal()
+    visibility_changed = pyqtSignal(bool)
+    permission_answered = pyqtSignal()
+    call_acknowledged = pyqtSignal()
+
+    def __init__(self, client: AcpClient, cfg: dict, sprites: SpriteSet):
+        super().__init__()
+        self.client, self.cfg = client, cfg
+        self._allow_close = False
+        self._stream_lbl: MessageView | None = None
+        self._stream_buf = ""
+        self._tool_widgets: dict[str, MessageView] = {}
+        self._bubbles: list[tuple[MessageView, str]] = []
+        self._cards: list[tuple[QFrame, MessageView | None]] = []
+        self._models: list[dict] = []
+        self._cur_model = cfg.get("model", "")
+        self._modes: list[dict] = []
+        self._cur_mode = cfg.get("mode", "auto")
+        self._status_override = "connecting…"
+
+        self.setObjectName("chat")
+        self.setWindowTitle("Agy-chan Chat")
+        if IS_WINDOWS:
+            self.setWindowFlags(
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+                | Qt.WindowType.Tool
+            )
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setMinimumSize(250, 358)
+            self.resize(270, 463)
+        else:
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setMinimumSize(250, 250)
+            self.resize(270, 355)
+        self.setStyleSheet(STYLE)
+
+        self._win_drag_press: QPoint | None = None
+        self._win_drag_origin: QPoint | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        if IS_WINDOWS:
+            self.peek_stage = PeekStage(sprites, self)
+            self.peek_stage.poked.connect(self.call_acknowledged.emit)
+            root.addWidget(self.peek_stage, 0)
+
+        # chat card
+        card_frame = QFrame(objectName="chatcard")
+        self._card_frame = card_frame
+        card_layout = QVBoxLayout(card_frame)
+        card_layout.setContentsMargins(1, 1, 1, 1)
+        card_layout.setSpacing(0)
+
+        # compact single-line header (~32px)
+        header = QWidget(objectName="header")
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(8, 4, 6, 4)
+        hl.setSpacing(4)
+
+        self.model_btn = QPushButton("✦ connecting…", objectName="status", toolTip="Switch model")
+        self.model_btn.setFlat(True)
+        self.model_btn.setMinimumWidth(50)
+        self.model_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.model_btn.clicked.connect(self._open_model_menu)
+
+        self.mode_btn = QPushButton(self._cur_mode, objectName="modebtn", toolTip="Agent mode")
+        self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_btn.clicked.connect(self._open_mode_menu)
+
+        hl.addWidget(self.model_btn, 0)
+        hl.addWidget(self.mode_btn, 0)
+        hl.addStretch(1)
+
+        self.hist_btn = QPushButton("🕘", toolTip="Chat history")
+        self.hist_btn.clicked.connect(self._request_history)
+        self.new_btn = QPushButton("🗑", toolTip="New chat")
+        self.new_btn.clicked.connect(self.new_chat)
+        reset_btn = QPushButton("↘", toolTip="Reset to default position")
+        reset_btn.clicked.connect(self.reset_position_requested.emit)
+        hide_btn = QPushButton("—", toolTip="Minimize (Esc)")
+        hide_btn.clicked.connect(self.hide)
+        for b in (self.hist_btn, self.new_btn, reset_btn, hide_btn):
+            b.setFixedSize(24, 24)
+            hl.addWidget(b)
+        header.mousePressEvent = self._header_mouse_press
+        header.mouseMoveEvent = self._header_mouse_move
+        header.mouseReleaseEvent = self._header_mouse_release
+        card_layout.addWidget(header)
+
+        # messages
+        self.scroll = ChatScrollArea(widgetResizable=True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        box = QWidget(objectName="messages")
+        self.msgs = QVBoxLayout(box)
+        self.msgs.setContentsMargins(7, 7, 7, 7)
+        self.msgs.setSpacing(6)
+        self.msgs.addStretch()
+        self.scroll.setWidget(box)
+        self.scroll.viewport_resized.connect(self._reflow_messages)
+        self.scroll.verticalScrollBar().rangeChanged.connect(
+            lambda _a, b: self.scroll.verticalScrollBar().setValue(b))
+        card_layout.addWidget(self.scroll, 1)
+
+        # compact input bar
+        bar = QWidget(objectName="inputbar")
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(6, 5, 10 if IS_WINDOWS else 6, 5)
+        bl.setSpacing(5)
+        self.shot_btn = QPushButton("📷", checkable=True, toolTip="Attach screen screenshot")
+        self.shot_btn.setFixedSize(30, 30)
+        self.input = Input(placeholderText="Type a message… (Enter)")
+        self.input.submitted.connect(self.send)
+        self.input.textChanged.connect(self._on_input_changed)
+        self.send_btn = QPushButton("➤", objectName="send")
+        self.send_btn.setFixedSize(30, 30)
+        self.send_btn.clicked.connect(self.send_or_stop)
+        bl.addWidget(self.shot_btn, 0, Qt.AlignmentFlag.AlignBottom)
+        bl.addWidget(self.input, 1)
+        bl.addWidget(self.send_btn, 0, Qt.AlignmentFlag.AlignBottom)
+        card_layout.addWidget(bar)
+
+        root.addWidget(card_frame, 1)
+
+        self._size_grip: QSizeGrip | None = None
+        if IS_WINDOWS:
+            self._size_grip = QSizeGrip(card_frame)
+            self._size_grip.setFixedSize(10, 10)
+            self._size_grip.setStyleSheet("background: transparent;")
+        else:
+            # top peeking mascot stage in a separate Wayland subsurface
+            self.peek_stage = PeekStage(sprites, self)
+            self.peek_stage.poked.connect(self.call_acknowledged.emit)
+
+        client.ready.connect(self._on_ready)
+        client.stream_delta.connect(self._on_stream_delta)
+        client.stream_end.connect(self._on_stream_end)
+        client.user_replay.connect(lambda t: self.add_message("user", t))
+        client.tool_event.connect(self._on_tool_event)
+        client.permission_request.connect(self._on_permission_request)
+        client.info_message.connect(lambda t: self.add_message("info", t))
+        client.error_message.connect(lambda t: self.add_message("error", t))
+        client.busy.connect(self.set_busy)
+        client.status_hint.connect(self._on_status_hint)
+        client.sessions_loaded.connect(self._show_history_menu)
+
+        self.add_message("info", "Connecting to Antigravity…")
+
+    # --- messages ---
+    def _viewport_w(self) -> int:
+        return max(160, self.scroll.viewport().width() or (self.width() - 4))
+
+    def _max_w_for(self, kind: str, vw: int) -> int:
+        content_w = max(100, vw - 14)
+        if kind in ("user", "assistant"):
+            return max(90, int(content_w * 0.88))
+        return content_w
+
+    def _reflow_messages(self, vw: int) -> None:
+        for view, kind in self._bubbles:
+            view.sync_size(self._max_w_for(kind, vw))
+        card_max = max(120, vw - 14)
+        for card, code in self._cards:
+            card.setMaximumWidth(card_max)
+            if code is not None:
+                code.sync_size(max(80, card_max - 20))
+
+    def _add_row(self, w: QWidget, align_right=False, compact=False):
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        if compact:
+            if align_right:
+                row.addStretch(1)
+            row.addWidget(w)
+            if not align_right:
+                row.addStretch(1)
+        else:
+            row.addWidget(w)
+        self.msgs.insertLayout(self.msgs.count(), row)
+
+    def add_message(self, kind: str, text: str) -> MessageView:
+        view = MessageView(kind, text)
+        view.sync_size(self._max_w_for(kind, self._viewport_w()))
+        self._bubbles.append((view, kind))
+        self._add_row(view, align_right=(kind == "user"), compact=(kind in ("user", "assistant")))
+        return view
+
+    def _clear_messages(self) -> None:
+        self._stream_lbl = None
+        self._stream_buf = ""
+        self._tool_widgets.clear()
+        self._bubbles.clear()
+        self._cards.clear()
+        while self.msgs.count() > 1:
+            item = self.msgs.takeAt(1)
+            lay = item.layout()
+            if lay:
+                while lay.count():
+                    w = lay.takeAt(0).widget()
+                    if w:
+                        w.deleteLater()
+
+    # --- ACP events ---
+    def _refresh_model_btn(self) -> None:
+        full = self._status_override or self._model_display(self._cur_model)
+        mode_w = self.mode_btn.sizeHint().width()
+        avail = max(48, self.width() - mode_w - 4 * 24 - 50)
+        elided = self.model_btn.fontMetrics().elidedText(f"✦ {full}", Qt.TextElideMode.ElideRight, avail)
+        self.model_btn.setText(elided)
+        self.model_btn.setToolTip(f"{full} — click to switch model")
+
+    def _on_ready(self, models: list, cur_model: str, modes: list, cur_mode: str) -> None:
+        first_connect = not self._models and bool(models)
+        self._models = models
+        self._cur_model = cur_model
+        self._modes = modes
+        self._cur_mode = cur_mode
+        if not self.client.running:
+            self._status_override = ""
+        self.mode_btn.setText(self._mode_display(cur_mode))
+        self._refresh_model_btn()
+        if first_connect:
+            self.add_message("info", "Ready. Ask anything or give a task. 📷 — share screen.")
+
+    def _on_stream_delta(self, chunk: str) -> None:
+        if self._stream_lbl is None:
+            self._stream_buf = ""
+            self._stream_lbl = self.add_message("assistant", "")
+        self._stream_buf += chunk
+        self._stream_lbl.set_content(self._stream_buf)
+
+    def _on_stream_end(self) -> None:
+        self._stream_lbl = None
+        self._stream_buf = ""
+
+    def _on_status_hint(self, hint: str) -> None:
+        if self.client.running:
+            self._status_override = hint
+            self._refresh_model_btn()
+
+    def _on_tool_event(self, tid: str, name: str, title: str, status: str, output: str) -> None:
+        icon = {"pending": "⏳", "in_progress": "⏳", "completed": "✓", "failed": "✕"}.get(status, "•")
+        header = f"{icon} {name}" + (f" · {title}" if title else "")
+        text = f"{header}\n{output}" if output else header
+        view = self._tool_widgets.get(tid)
+        if view is None:
+            view = self.add_message("tool", text)
+            if tid:
+                self._tool_widgets[tid] = view
+        else:
+            view.set_content(text)
+
+    def _on_permission_request(self, raw_id, name: str, title: str, preview: str, options: list) -> None:
+        vw = self._viewport_w()
+        card_max = max(120, vw - 14)
+        card = QFrame(objectName="card")
+        card.setMinimumWidth(0)
+        card.setMaximumWidth(card_max)
+        v = QVBoxLayout(card)
+        v.setContentsMargins(8, 7, 8, 7)
+        v.setSpacing(5)
+        head = f"⚡ Permission request: {name}" + (f" — {title}" if title and title != preview else "")
+        lbl = QLabel(head)
+        lbl.setWordWrap(True)
+        lbl.setMinimumWidth(0)
+        v.addWidget(lbl)
+        code: MessageView | None = None
+        if preview:
+            code = MessageView("tool", preview)
+            code.sync_size(max(80, card_max - 20))
+            v.addWidget(code)
+        self._cards.append((card, code))
+
+        h = QHBoxLayout()
+        h.addStretch()
+        buttons: list[QPushButton] = []
+        if not options:
+            options = [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ]
+
+        for opt in options:
+            oid = opt.get("optionId", "")
+            okind = opt.get("kind", "")
+            text = opt.get("name") or oid
+            obj_name = "send" if "allow" in okind else ("danger" if "reject" in okind else "")
+            btn = QPushButton(text)
+            if obj_name:
+                btn.setObjectName(obj_name)
+            btn.clicked.connect(lambda _=False, b=btn, o=oid, lb=text: choose(b, o, lb))
+            buttons.append(btn)
+            h.addWidget(btn)
+        v.addLayout(h)
+
+        def choose(clicked_btn: QPushButton, opt_id: str, chosen_text: str):
+            for b in buttons:
+                b.setEnabled(False)
+            clicked_btn.setText(f"✓ {chosen_text}")
+            self.client.reply_permission(raw_id, opt_id)
+            self.permission_answered.emit()
+
+        self._add_row(card)
+        if self.isVisible():
+            self.raise_()
+            self.activateWindow()
+            if buttons:
+                buttons[0].setFocus()
+
+    # --- menus & actions ---
+    def _model_display(self, model_id: str) -> str:
+        for m in self._models:
+            if m.get("modelId") == model_id:
+                return m.get("name") or model_id
+        return model_id or "model"
+
+    def _mode_display(self, mode_id: str) -> str:
+        for m in self._modes:
+            if m.get("id") == mode_id:
+                return m.get("name") or mode_id
+        return mode_id or "auto"
+
+    def _open_model_menu(self) -> None:
+        if self.client.running or not self._models:
+            return
+        m = QMenu(self)
+        for item in self._models:
+            mid = item.get("modelId", "")
+            name = item.get("name") or mid
+            mark = "✓ " if mid == self._cur_model else "   "
+            act = QAction(f"{mark}{name}", m)
+            act.triggered.connect(lambda _=False, i=mid, n=name: self.client.set_model(i, n))
+            m.addAction(act)
+        m.exec(self.model_btn.mapToGlobal(QPoint(0, self.model_btn.height() + 4)))
+
+    def _open_mode_menu(self) -> None:
+        if self.client.running or not self._modes:
+            return
+        m = QMenu(self)
+        for item in self._modes:
+            mid = item.get("id", "")
+            name = item.get("name") or mid
+            mark = "✓ " if mid == self._cur_mode else "   "
+            act = QAction(f"{mark}{name}", m)
+            if item.get("description"):
+                act.setToolTip(item["description"])
+            act.triggered.connect(lambda _=False, i=mid, n=name: self.client.set_mode(i, n))
+            m.addAction(act)
+        m.exec(self.mode_btn.mapToGlobal(QPoint(0, self.mode_btn.height() + 4)))
+
+    def _request_history(self) -> None:
+        if self.client.running:
+            return
+        self.hist_btn.setEnabled(False)
+        self.client.list_sessions()
+
+    def _show_history_menu(self, sessions: list) -> None:
+        self.hist_btn.setEnabled(not self.client.running)
+        m = QMenu(self)
+        if not sessions:
+            empty = QAction("History is empty", m)
+            empty.setEnabled(False)
+            m.addAction(empty)
+        else:
+            for s in sessions:
+                sid = s.get("sessionId", "")
+                title = (s.get("title") or sid[:8] or "Chat").strip()
+                if len(title) > 46:
+                    title = title[:46] + "…"
+                mark = "✓ " if sid == self.client.session_id else "   "
+                act = QAction(f"{mark}{title}", m)
+                act.triggered.connect(lambda _=False, i=sid, c=s.get("cwd", ""): self._open_session(i, c))
+                m.addAction(act)
+        m.exec(self.hist_btn.mapToGlobal(QPoint(0, self.hist_btn.height() + 4)))
+
+    def _on_input_changed(self) -> None:
+        if self.input.toPlainText().strip():
+            self.peek_stage.on_user_typing()
+
+    def _open_session(self, session_id: str, cwd: str) -> None:
+        if self.client.running:
+            return
+        self.peek_stage.clear_done()
+        self.call_acknowledged.emit()
+        self._clear_messages()
+        self.add_message("info", "Loading chat…")
+        self.client.load_session(session_id, cwd)
+
+    def send_or_stop(self):
+        if self.client.running:
+            self.client.cancel()
+        else:
+            self.send()
+
+    def send(self):
+        text = self.input.toPlainText().strip()
+        if not text or self.client.running:
+            return
+        self.peek_stage.clear_done()
+        self.call_acknowledged.emit()
+        self.input.clear()
+        shot = self.shot_btn.isChecked()
+        self.shot_btn.setChecked(False)
+        self.add_message("user", text + ("  📷" if shot else ""))
+        if shot:
+            self.screenshot_send_requested.emit(text)
+        else:
+            self.client.send_prompt(text)
+
+    def new_chat(self):
+        if self.client.running:
+            return
+        self.peek_stage.clear_done()
+        self.call_acknowledged.emit()
+        self._clear_messages()
+        self.client.new_session()
+
+    def set_busy(self, busy: bool):
+        self.peek_stage.set_busy(busy)
+        self._status_override = "working…" if busy else ""
+        self._refresh_model_btn()
+        self.model_btn.setEnabled(not busy)
+        self.mode_btn.setEnabled(not busy)
+        self.hist_btn.setEnabled(not busy)
+        self.new_btn.setEnabled(not busy)
+        self.send_btn.setText("■" if busy else "➤")
+        self.send_btn.setToolTip("Stop" if busy else "Send")
+
+    def _header_mouse_press(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            if IS_WINDOWS:
+                self._win_drag_press = e.globalPosition().toPoint()
+                self._win_drag_origin = self.pos()
+            else:
+                self.windowHandle().startSystemMove()
+
+    def _header_mouse_move(self, e) -> None:
+        if IS_WINDOWS and self._win_drag_press is not None and self._win_drag_origin is not None:
+            self.move(self._win_drag_origin + (e.globalPosition().toPoint() - self._win_drag_press))
+
+    def _header_mouse_release(self, e) -> None:
+        if IS_WINDOWS and e.button() == Qt.MouseButton.LeftButton:
+            self._win_drag_press = None
+            self._win_drag_origin = None
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        if self._size_grip is not None:
+            self._size_grip.move(
+                self._card_frame.width() - self._size_grip.width() - 2,
+                self._card_frame.height() - self._size_grip.height() - 2,
+            )
+            self._size_grip.raise_()
+        if not IS_WINDOWS and self.isVisible():
+            self.peek_stage.attach_to_owner(force_reposition=True)
+        self._refresh_model_btn()
+
+    def closeEvent(self, e) -> None:
+        if not self._allow_close:
+            e.ignore()
+            self.hide()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if not self.peek_stage._timer.isActive():
+            self.peek_stage._timer.start(33)
+        if not IS_WINDOWS:
+            self.peek_stage.attach_to_owner()
+            QTimer.singleShot(260, self.peek_stage.recenter_if_slid)
+            QTimer.singleShot(450, self.peek_stage.recenter_if_slid)
+        self.visibility_changed.emit(True)
+
+    def hideEvent(self, e) -> None:
+        self.peek_stage._timer.stop()
+        if not IS_WINDOWS:
+            self.peek_stage.hide()
+        super().hideEvent(e)
+        self.visibility_changed.emit(False)
+
+    def setVisible(self, visible: bool) -> None:
+        if not visible and self.isVisible():
+            self.about_to_hide.emit()
+        super().setVisible(visible)
+
+    def show_and_focus(self):
+        if IS_WINDOWS:
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.input.setFocus()
+
