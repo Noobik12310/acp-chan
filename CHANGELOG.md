@@ -2,6 +2,36 @@
 
 All notable changes to **Agy-chan** are documented in this file.
 
+## [0.0.1b] — 2026-12-17
+
+Security hardening, concurrency fixes, UI performance improvements, and automated testing.
+
+### Added
+- Rotating file logging (`2 MB × 3` backups) with `--debug` flag and full crash hooks (`sys.excepthook`, `threading.excepthook`, Qt message handler).
+- `pyproject.toml`, GitHub Actions CI workflow (`.github/workflows/ci.yml`), and offscreen `pytest` suite (`tests/`).
+- Cross-platform single-instance file lock (`InstanceLock` via `QLockFile`).
+
+### Security
+- Removed keyboard focus stealing / auto-focus on the "Allow" button in permission cards and added a 350 ms click guard against accidental approvals.
+- Restricted clickable Markdown links in `MessageView` to valid `http://` and `https://` URLs only (blocking `file://`, `smb://`, and custom OS schemes).
+- Restricted `QLocalServer` IPC sockets to the current user (`UserAccessOption`), capped message size, and validated commands.
+- Fixed path-to-Python string interpolation in `install_windows.ps1` by passing paths via `sys.argv`.
+- Allowlisted window titles and cast coordinates to `int` in Hyprland Lua IPC move commands.
+- Enforced `0o600` file permissions and `0o700` directory permissions on Linux for `config.json` (atomic temp-file writes) and rotating logs; stopped logging raw invalid ACP JSON lines.
+- Expanded inspectable permission input previews up to 4000 chars in a scrollable card view with an explicit truncation notice.
+
+### Fixed
+- Added mutex synchronization in `AcpClient` for `_open_permissions`, `running`, `_turn_text_chunks`, and atomic `update_config` writes.
+- Fixed history replay (`session/load`) merging consecutive assistant bubbles by emitting `stream_end` before `user_message_chunk`.
+- Fixed history button staying permanently disabled when `session/list` fails (`sessions_failed` signal).
+- Marked pending permission cards as cancelled/expired when a prompt is cancelled or the session resets.
+- Moved Linux `grim` screenshot capture off the main GUI thread, targeted the focused monitor when available, and restored user input instead of sending an image-less prompt on capture failure.
+- Coalesced streaming Markdown renders (40 ms timer) to eliminate per-token `O(N^2)` layout reflow.
+- Fixed `IpcServer` blocking `waitForReadyRead`, UTF-8 decoding crashes, and `QLocalSocket` leaks.
+- Fixed `QHBoxLayout` leak in `ChatWindow._clear_messages()`, missing `windowHandle()` None check, and header monkey-patching.
+- Fixed potential infinite recursion in `WindowsBackend._on_autostart_toggled()` and aligned Windows autostart registry entry to `agy_chan.pyw`.
+- Updated `README.md` repository structure and `.gitignore`.
+
 ## [0.0.1a] — 2026-12-16
 
 Cleanup and modular refactor release.
