@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -12,6 +13,8 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from . import APP_ID, IS_WINDOWS, __version__
 from .config import load_config, log_error, save_config
+
+log = logging.getLogger(__name__)
 
 
 def find_agy_binary() -> str | None:
@@ -113,6 +116,7 @@ class AcpClient(QObject):
             if IS_WINDOWS:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             self.proc = subprocess.Popen([agy_bin, "acp"], **popen_kwargs)
+            log.info("Started agy acp (pid=%s)", self.proc.pid)
             threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True).start()
             threading.Thread(target=self._stderr_loop, args=(self.proc,), daemon=True).start()
 
@@ -134,6 +138,7 @@ class AcpClient(QObject):
             res = sess.get("result") or {}
             self._apply_session_meta(res)
             self._apply_saved_prefs()
+            log.info("ACP session ready (models=%d, modes=%d)", len(self.available_models), len(self.available_modes))
             self.ready.emit(
                 self.available_models,
                 self.current_model_id,
@@ -229,6 +234,7 @@ class AcpClient(QObject):
         finally:
             self._wake_all_pending("Connection to agy acp closed.")
             if not self._stopping:
+                log.warning("agy acp exited unexpectedly (returncode=%s)", proc.poll())
                 self.session_id = None
 
     def _stderr_loop(self, proc: subprocess.Popen) -> None:
@@ -470,10 +476,12 @@ class AcpClient(QObject):
         self.proc = None
         if proc is not None and proc.poll() is None:
             try:
+                log.info("Stopping agy acp (pid=%s)", proc.pid)
                 proc.terminate()
                 proc.wait(timeout=2)
             except Exception:
                 try:
+                    log.warning("Force-killing agy acp (pid=%s)", proc.pid)
                     proc.kill()
                 except Exception:
                     pass

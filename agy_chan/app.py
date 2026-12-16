@@ -1,19 +1,26 @@
 """Application lifecycle, signal wiring, crash guard, and CLI entrypoint."""
 from __future__ import annotations
 
+import logging
 import sys
+import threading
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QTimer, QtMsgType, qInstallMessageHandler
 from PyQt6.QtWidgets import QApplication
 
 from . import APP_ID, IS_WINDOWS, __version__
 from .acp_client import AcpClient
 from .backends import get_backend
-from .config import load_config, log_error
+from .config import ensure_logging, load_config, log_error, setup_logging
 from .ipc import IpcServer, send_ipc
 from .ui.chat import ChatWindow
 from .ui.mascot import MascotWindow
 from .ui.sprites import SpriteSet, build_app_icon
+
+log = logging.getLogger(__name__)
+_qt_log = logging.getLogger("agy_chan.qt")
+_qt_guard = threading.local()
+_QT_HANDLER = None
 
 
 class App:
@@ -21,6 +28,7 @@ class App:
         self.qapp = qapp
         self.cfg = load_config()
         self.backend = get_backend()
+        log.info("Platform backend selected: %s", type(self.backend).__name__)
         self.sprites = SpriteSet()
         self.client = AcpClient(self.cfg)
         self.chat = ChatWindow(self.client, self.cfg, self.sprites)
@@ -97,6 +105,7 @@ class App:
         self.backend.after_show_chat(self)
 
     def quit(self) -> None:
+        log.info("Shutting down %s cleanly", APP_ID)
         self._suppress_mascot_on_hide = True
         self.backend.cleanup_app(self)
         self.client.shutdown()
@@ -105,6 +114,7 @@ class App:
         self.qapp.quit()
 
     def _on_ipc_command(self, cmd: str) -> None:
+        log.info("IPC command received: %s", cmd[:32])
         if cmd == "toggle":
             self.toggle()
         elif cmd == "show":
@@ -145,20 +155,68 @@ class App:
 
 
 def install_crash_guard() -> None:
-    """Prevent unhandled exceptions in handlers from crashing the app; log them to disk."""
-    import traceback
+    """Install global exception hooks for main thread, worker threads, and Qt messages."""
+    global _QT_HANDLER
 
-    def hook(t, v, tb):
-        text = "".join(traceback.format_exception(t, v, tb))
-        print(text, file=sys.stderr)
-        log_error(text)
+    def sys_hook(exc_type, exc_value, exc_tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            if sys.__excepthook__ is not None:
+                sys.__excepthook__(exc_type, exc_value, exc_tb)
+            return
+        try:
+            ensure_logging()
+            log.critical("Unhandled exception", exc_info=(exc_type, exc_value, exc_tb))
+        except Exception:
+            pass
 
-    sys.excepthook = hook
+    def thread_hook(args: threading.ExceptHookArgs) -> None:
+        if args.exc_type is SystemExit:
+            return
+        try:
+            ensure_logging()
+            tname = args.thread.name if args.thread is not None else "unknown"
+            log.critical(
+                "Unhandled exception in thread %s",
+                tname,
+                exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+            )
+        except Exception:
+            pass
+
+    qt_levels = {
+        QtMsgType.QtWarningMsg: logging.WARNING,
+        QtMsgType.QtCriticalMsg: logging.ERROR,
+        QtMsgType.QtFatalMsg: logging.CRITICAL,
+    }
+
+    def qt_handler(msg_type, context, message: str) -> None:
+        level = qt_levels.get(msg_type)
+        if level is None or getattr(_qt_guard, "active", False):
+            return
+        _qt_guard.active = True
+        try:
+            ensure_logging()
+            category = getattr(context, "category", None)
+            if category and category != "default":
+                _qt_log.log(level, "[%s] %s", category, message)
+            else:
+                _qt_log.log(level, "%s", message)
+        except Exception:
+            pass
+        finally:
+            _qt_guard.active = False
+
+    sys.excepthook = sys_hook
+    threading.excepthook = thread_hook
+    _QT_HANDLER = qt_handler
+    qInstallMessageHandler(_QT_HANDLER)
 
 
 def main() -> int:
-    install_crash_guard()
-    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    args = sys.argv[1:]
+    debug = "--debug" in args
+    cmds = [a for a in args if a != "--debug"]
+    arg = cmds[0] if cmds else ""
     if arg in ("--version", "-v"):
         print(f"{APP_ID} {__version__}")
         return 0
@@ -176,10 +234,17 @@ def main() -> int:
     elif send_ipc("show"):
         return 0
 
+    setup_logging(debug=debug)
+    install_crash_guard()
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    log.info("Starting %s %s (platform=%s, python=%s, debug=%s)", APP_ID, __version__, sys.platform, py_ver, debug)
+
     _app = App(qapp)
     icon = build_app_icon(_app.sprites)
     if not icon.isNull():
         qapp.setWindowIcon(icon)
     if arg in ("--toggle", "--show"):
         _app.show_chat()
-    return qapp.exec()
+    code = qapp.exec()
+    log.info("Exited %s (code=%s)", APP_ID, code)
+    return code
