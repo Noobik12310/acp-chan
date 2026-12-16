@@ -2,6 +2,15 @@
 
 All notable changes to **Agy-chan** are documented in this file.
 
+## [0.0.2] — 2026-12-17
+
+Customizable Agy-chan persona and inline system prompt editor.
+
+### Added
+- **Toggleable Persona (`♡`):** built-in warm, kind, feminine-gender persona prompt injected automatically on turns while enabled (`persona_enabled` / `persona_prompt` in `config.json`).
+- **Inline Persona Editor:** toggle ON/OFF, write a custom system prompt, or reset to `Default` directly in the chat header without extra windows.
+- **Clean History Replay:** automatically strips internal `<agy-chan-persona>` wrappers from `user_message_chunk` when loading previous sessions.
+
 ## [0.0.1b] — 2026-12-17
 
 Security hardening, concurrency fixes, UI performance improvements, and automated testing.

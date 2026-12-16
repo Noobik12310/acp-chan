@@ -2,7 +2,7 @@
 
 A lightweight floating desktop client for **Antigravity CLI** (`agy acp`) with an animated anime mascot, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
-![version](https://img.shields.io/badge/version-0.0.1b-7c6cff?style=flat-square)
+![version](https://img.shields.io/badge/version-0.0.2-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![pyqt6](https://img.shields.io/badge/UI-PyQt6-41cd52?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Hyprland)-56ccf2?style=flat-square)
@@ -31,7 +31,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 - Originally built "just for myself" on **Linux (Wayland / Hyprland)**.
 - Later ported the exact same way to **Windows 10/11**.
-- Current version is **`0.0.1b`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
+- Current version is **`0.0.2`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
 
 ---
 
@@ -68,6 +68,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
 - **Models, modes & history:** switch models and agent modes right from the header, browse recent sessions, view Markdown responses, tool cards, and interactive permission prompts.
+- **Custom persona (`♡`):** optional warm Agy-chan behavior prompt with an inline ON/OFF toggle and custom system prompt editor saved in `config.json`.
 - **Screen sharing (`📷`):** briefly hides the chat/mascot, captures the active screen as JPEG, and attaches it to your prompt.
 - **Remembered position & hotkeys:** remembers where you dragged the window between open/close; the `↘` button resets it to the default corner.
   - Windows: `Win + Shift + A` (or `Ctrl + Alt + A` fallback if taken) + system tray controls.
@@ -125,11 +126,11 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 ---
 
-## Risks & Limitations (`v0.0.1b`)
+## Risks & Limitations (`v0.0.2`)
 
 - **The agent can run commands and edit files.** The client proxies prompts to `agy acp` (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
 - **Screenshots (`📷`) capture the whole screen.** Clicking the camera button grabs your entire active display and sends a JPEG to the cloud model — don't attach screenshots if passwords, tokens, or private info are visible.
-- **Early alpha `0.0.1b`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
+- **Early alpha `0.0.2`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
 - **Windows hotkey reservation.** On Windows 11, `Win + Shift + A` may already be reserved by the OS — when that happens, the app automatically falls back to `Ctrl + Alt + A` (check the tray icon tooltip to see which hotkey is active).
 - **GPL-3.0 license.** Chosen for compatibility with `PyQt6`'s GPLv3 license (see [LICENSE](LICENSE)).
 

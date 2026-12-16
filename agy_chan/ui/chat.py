@@ -6,10 +6,12 @@ from typing import Callable
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
+    QPlainTextEdit,
     QPushButton,
     QSizeGrip,
     QVBoxLayout,
@@ -18,6 +20,7 @@ from PyQt6.QtWidgets import (
 
 from .. import IS_WINDOWS
 from ..acp_client import AcpClient
+from ..config import DEFAULT_PERSONA
 from .peek_stage import PeekStage
 from .sprites import SpriteSet
 from .widgets import STYLE, ChatScrollArea, Input, MessageView
@@ -130,6 +133,8 @@ class ChatWindow(QWidget):
         hl.addWidget(self.mode_btn, 0)
         hl.addStretch(1)
 
+        self.persona_btn = QPushButton("♡", objectName="personabtn")
+        self.persona_btn.clicked.connect(self._toggle_persona_panel)
         self.hist_btn = QPushButton("🕘", toolTip="Chat history")
         self.hist_btn.clicked.connect(self._request_history)
         self.new_btn = QPushButton("🗑", toolTip="New chat")
@@ -138,10 +143,43 @@ class ChatWindow(QWidget):
         reset_btn.clicked.connect(self.reset_position_requested.emit)
         hide_btn = QPushButton("—", toolTip="Minimize (Esc)")
         hide_btn.clicked.connect(self.hide)
-        for b in (self.hist_btn, self.new_btn, reset_btn, hide_btn):
+        for b in (self.persona_btn, self.hist_btn, self.new_btn, reset_btn, hide_btn):
             b.setFixedSize(24, 24)
             hl.addWidget(b)
         card_layout.addWidget(header)
+
+        # inline collapsible persona editor
+        self._persona_panel = QFrame(objectName="personapanel")
+        self._persona_panel.setVisible(False)
+        pl = QVBoxLayout(self._persona_panel)
+        pl.setContentsMargins(8, 6, 8, 7)
+        pl.setSpacing(5)
+        ptop = QHBoxLayout()
+        ptop.setSpacing(6)
+        self._persona_chk = QCheckBox("Persona")
+        self._persona_reset_btn = QPushButton("Default")
+        self._persona_reset_btn.clicked.connect(lambda: self._persona_edit.setPlainText(DEFAULT_PERSONA))
+        ptop.addWidget(self._persona_chk)
+        ptop.addStretch(1)
+        ptop.addWidget(self._persona_reset_btn)
+        pl.addLayout(ptop)
+
+        self._persona_edit = QPlainTextEdit()
+        self._persona_edit.setPlaceholderText("Custom system prompt for Agy-chan…")
+        self._persona_edit.setFixedHeight(84)
+        pl.addWidget(self._persona_edit)
+
+        pbot = QHBoxLayout()
+        pbot.setSpacing(6)
+        pbot.addStretch(1)
+        cancel_persona_btn = QPushButton("Cancel")
+        cancel_persona_btn.clicked.connect(lambda: self._persona_panel.setVisible(False))
+        self._persona_save_btn = QPushButton("Save", objectName="send")
+        self._persona_save_btn.clicked.connect(self._save_persona)
+        pbot.addWidget(cancel_persona_btn)
+        pbot.addWidget(self._persona_save_btn)
+        pl.addLayout(pbot)
+        card_layout.addWidget(self._persona_panel)
 
         # messages
         self.scroll = ChatScrollArea(widgetResizable=True)
@@ -201,6 +239,7 @@ class ChatWindow(QWidget):
         client.sessions_failed.connect(self._on_history_failed)
         client.permissions_cleared.connect(self._on_permissions_cleared)
 
+        self._sync_persona_ui()
         self.add_message("info", "Connecting to Antigravity…")
 
     # --- messages ---
@@ -270,7 +309,7 @@ class ChatWindow(QWidget):
     def _refresh_model_btn(self) -> None:
         full = self._status_override or self._model_display(self._cur_model)
         mode_w = self.mode_btn.sizeHint().width()
-        avail = max(48, self.width() - mode_w - 4 * 24 - 50)
+        avail = max(48, self.width() - mode_w - 5 * 24 - 54)
         elided = self.model_btn.fontMetrics().elidedText(f"✦ {full}", Qt.TextElideMode.ElideRight, avail)
         self.model_btn.setText(elided)
         self.model_btn.setToolTip(f"{full} — click to switch model")
@@ -463,6 +502,35 @@ class ChatWindow(QWidget):
             act.triggered.connect(lambda _=False, i=mid, n=name: self.client.set_mode(i, n))
             m.addAction(act)
         m.exec(self.mode_btn.mapToGlobal(QPoint(0, self.mode_btn.height() + 4)))
+
+    def _sync_persona_ui(self) -> None:
+        enabled = bool(self.cfg.get("persona_enabled", True))
+        prompt = str(self.cfg.get("persona_prompt", DEFAULT_PERSONA))
+        active = enabled and bool(prompt.strip())
+        self.persona_btn.setProperty("active", "true" if active else "false")
+        style = self.persona_btn.style()
+        if style is not None:
+            style.unpolish(self.persona_btn)
+            style.polish(self.persona_btn)
+        self.persona_btn.setToolTip("Persona: ON — click to edit" if active else "Persona: OFF — click to edit")
+        self._persona_chk.setChecked(enabled)
+        self._persona_edit.setPlainText(prompt)
+
+    def _toggle_persona_panel(self) -> None:
+        if self._persona_panel.isVisible():
+            self._persona_panel.setVisible(False)
+            return
+        self._sync_persona_ui()
+        self._persona_panel.setVisible(True)
+        self._persona_edit.setFocus()
+
+    def _save_persona(self) -> None:
+        enabled = self._persona_chk.isChecked()
+        prompt = self._persona_edit.toPlainText().strip()
+        self.client.set_persona(enabled, prompt)
+        self._sync_persona_ui()
+        self._persona_panel.setVisible(False)
+        self.add_message("info", "Persona: ON" if (enabled and prompt) else "Persona: OFF")
 
     def _request_history(self) -> None:
         if self.client.running:

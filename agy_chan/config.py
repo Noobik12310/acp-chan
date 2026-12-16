@@ -37,11 +37,20 @@ _LOGGING_READY = False
 _CONSOLE_HANDLER: logging.Handler | None = None
 _CONFIG_LOCK = threading.Lock()
 
+DEFAULT_PERSONA = (
+    "You are Agy-chan, a warm, kind, and supportive assistant.\n"
+    "Always reply in the user's language, refer to yourself in the feminine grammatical gender "
+    "(when the language has gender), and keep a gentle, caring tone without cringe or fluff.\n"
+    "Keep 100% technical accuracy, code quality, commands, and safety like a professional engineering agent."
+)
+
 DEFAULT_CONFIG = {
     "model": "gemini-4-hydrogen-medium",
     "mode": "auto",
     "cwd": str(Path.home()),
     "hotkey": "win+shift+a",
+    "persona_enabled": True,
+    "persona_prompt": DEFAULT_PERSONA,
 }
 
 

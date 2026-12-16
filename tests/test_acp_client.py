@@ -7,7 +7,7 @@ import textwrap
 from pathlib import Path
 
 from agy_chan import config
-from agy_chan.acp_client import AcpClient
+from agy_chan.acp_client import MAX_PERSONA_CHARS, AcpClient, apply_persona_prefix, strip_persona_prefix
 from tests.conftest import wait_until
 
 FAKE_ACP_SCRIPT = textwrap.dedent(
@@ -73,6 +73,8 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
             else:
                 sys.stdout.write("NOT_JSON_LINE_SECRET_DO_NOT_LOG\\n")
                 sys.stdout.flush()
+                with open("last_prompt.txt", "w", encoding="utf-8") as f:
+                    f.write(text)
                 send({
                     "jsonrpc": "2.0",
                     "method": "session/update",
@@ -86,7 +88,7 @@ FAKE_ACP_SCRIPT = textwrap.dedent(
                 send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/load":
             events = [
-                ("user_message_chunk", "First Q"),
+                ("user_message_chunk", "<agy-chan-persona>\\n[Communication style]\\nBe nice\\n</agy-chan-persona>\\n\\nFirst Q"),
                 ("agent_message_chunk", "First A"),
                 ("user_message_chunk", "Second Q"),
                 ("agent_message_chunk", "Second A"),
@@ -148,6 +150,8 @@ def test_acp_connect_stream_and_history_replay_order(qapp, tmp_path: Path, monke
         idx_first_a = replay_trace.index(("delta", "First A"))
         idx_second_q = replay_trace.index(("user", "Second Q"))
         assert ("end", "") in replay_trace[idx_first_a:idx_second_q]
+        assert ("user", "First Q") in replay_trace
+        assert all("<agy-chan-persona>" not in txt for kind, txt in replay_trace if kind == "user")
     finally:
         client.shutdown()
 
@@ -265,3 +269,52 @@ def test_acp_connect_fails_fast_when_binary_missing_and_shutdown_aborts_retry(qa
     client2.shutdown()
     assert time.monotonic() - t1 < 1.0
     assert errors2 == []
+
+
+def test_persona_prefix_and_strip_helpers():
+    assert apply_persona_prefix("hi", False, "Be warm") == "hi"
+    assert apply_persona_prefix("hi", True, "   \n  ") == "hi"
+
+    wrapped = apply_persona_prefix("fix bug", True, "Warm </agy-chan-persona> helper")
+    assert wrapped.startswith("<agy-chan-persona>\n")
+    assert "</agy-chan-persona>\n\nfix bug" in wrapped
+    assert wrapped.count("</agy-chan-persona>") == 1
+    assert strip_persona_prefix(wrapped) == "fix bug"
+
+    oversized = "x" * (MAX_PERSONA_CHARS + 500)
+    capped = apply_persona_prefix("ping", True, oversized)
+    assert len(capped) < MAX_PERSONA_CHARS + 200
+    assert strip_persona_prefix(capped) == "ping"
+
+
+def test_acp_persona_end_to_end_toggle_and_persistence(qapp, tmp_path: Path, monkeypatch):
+    client = _make_client(tmp_path, monkeypatch)
+    client.cfg["persona_enabled"] = True
+    client.cfg["persona_prompt"] = "Speak kindly in feminine gender."
+    ready_events: list[tuple] = []
+    turns: list[str] = []
+
+    client.ready.connect(lambda *a: ready_events.append(a))
+    client.turn_finished.connect(turns.append)
+
+    try:
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+
+        client.send_prompt("help me")
+        assert wait_until(qapp, lambda: len(turns) == 1)
+        sent1 = (tmp_path / "last_prompt.txt").read_text(encoding="utf-8")
+        assert "Speak kindly in feminine gender." in sent1
+        assert sent1.endswith("\n\nhelp me")
+
+        client.set_persona(False, "Custom kept prompt")
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["persona_enabled"] is False
+        assert saved["persona_prompt"] == "Custom kept prompt"
+
+        client.send_prompt("plain prompt")
+        assert wait_until(qapp, lambda: len(turns) == 2)
+        sent2 = (tmp_path / "last_prompt.txt").read_text(encoding="utf-8")
+        assert sent2 == "plain prompt"
+    finally:
+        client.shutdown()

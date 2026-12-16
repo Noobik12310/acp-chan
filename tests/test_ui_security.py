@@ -4,6 +4,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QUrl
 from PyQt6.QtWidgets import QPushButton
 
+from agy_chan import config
 from agy_chan.acp_client import AcpClient
 from agy_chan.ui.chat import ChatWindow
 from agy_chan.ui.sprites import SpriteSet
@@ -204,6 +205,47 @@ def test_failed_screenshot_restores_input_and_does_not_send_prompt(qapp, tmp_pat
         assert sent_prompts == []
         assert chat.input.toPlainText() == "check my screen"
         assert any("Screenshot failed" in b._raw_text for b, kind in chat._bubbles if kind == "error")
+    finally:
+        chat._allow_close = True
+        chat.close()
+
+
+def test_chat_persona_panel_toggle_edit_and_default_reset(qapp, tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    sprites = SpriteSet(directory=tmp_path)
+    cfg = {"model": "m1", "mode": "auto", "persona_enabled": True, "persona_prompt": config.DEFAULT_PERSONA}
+    client = AcpClient(cfg)
+    chat = ChatWindow(client, cfg, sprites)
+
+    try:
+        chat.show()
+        qapp.processEvents()
+        assert not chat._persona_panel.isVisible()
+        assert chat.persona_btn.property("active") == "true"
+
+        chat.persona_btn.click()
+        assert chat._persona_panel.isVisible()
+
+        chat._persona_edit.setPlainText("Custom friendly prompt")
+        chat._persona_chk.setChecked(False)
+        chat._persona_save_btn.click()
+
+        assert not chat._persona_panel.isVisible()
+        assert chat.persona_btn.property("active") == "false"
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["persona_enabled"] is False
+        assert saved["persona_prompt"] == "Custom friendly prompt"
+
+        chat.persona_btn.click()
+        chat._persona_reset_btn.click()
+        assert chat._persona_edit.toPlainText() == config.DEFAULT_PERSONA
+        chat._persona_chk.setChecked(True)
+        chat._persona_save_btn.click()
+        assert chat.persona_btn.property("active") == "true"
     finally:
         chat._allow_close = True
         chat.close()

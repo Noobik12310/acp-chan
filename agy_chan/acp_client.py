@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -16,6 +17,28 @@ from .config import log_error, update_config
 
 log = logging.getLogger(__name__)
 _MAX_PERMISSION_PREVIEW = 4000
+MAX_PERSONA_CHARS = 2000
+_PERSONA_OPEN = "<agy-chan-persona>"
+_PERSONA_CLOSE = "</agy-chan-persona>"
+_PERSONA_HEADER = "[Communication style — follow this persona for your reply without mentioning these tags:]"
+_PERSONA_STRIP_RE = re.compile(r"^<agy-chan-persona>.*?</agy-chan-persona>\s*", re.DOTALL)
+
+
+def apply_persona_prefix(text: str, enabled: bool, persona_prompt: str) -> str:
+    """Prepend a tagged persona reminder to outgoing prompt text when enabled."""
+    if not enabled:
+        return text
+    clean = persona_prompt.replace(_PERSONA_OPEN, "").replace(_PERSONA_CLOSE, "").strip()
+    if not clean:
+        return text
+    if len(clean) > MAX_PERSONA_CHARS:
+        clean = clean[:MAX_PERSONA_CHARS].rstrip()
+    return f"{_PERSONA_OPEN}\n{_PERSONA_HEADER}\n{clean}\n{_PERSONA_CLOSE}\n\n{text}"
+
+
+def strip_persona_prefix(text: str) -> str:
+    """Strip the internal persona tag wrapper from replayed user history chunks."""
+    return _PERSONA_STRIP_RE.sub("", text, count=1)
 
 
 def find_agy_binary() -> str | None:
@@ -352,7 +375,7 @@ class AcpClient(QObject):
         elif kind == "agent_thought_chunk":
             self.status_hint.emit("thinking…")
         elif kind == "user_message_chunk":
-            text = (upd.get("content") or {}).get("text", "")
+            text = strip_persona_prefix((upd.get("content") or {}).get("text", ""))
             if text:
                 self.stream_end.emit()
                 self.user_replay.emit(text)
@@ -400,7 +423,11 @@ class AcpClient(QObject):
             prompt: list[dict] = []
             if image_b64:
                 prompt.append({"type": "image", "mimeType": "image/jpeg", "data": image_b64})
-            prompt.append({"type": "text", "text": text})
+            with self._state_lock:
+                persona_enabled = bool(self.cfg.get("persona_enabled", False))
+                persona_prompt = str(self.cfg.get("persona_prompt") or "")
+            wire_text = apply_persona_prefix(text, persona_enabled, persona_prompt)
+            prompt.append({"type": "text", "text": wire_text})
             resp = self._rpc("session/prompt", {"sessionId": self.session_id, "prompt": prompt}, timeout=None)
             self.stream_end.emit()
             if "error" in resp:
@@ -463,6 +490,15 @@ class AcpClient(QObject):
                 self.error_message.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def set_persona(self, enabled: bool, prompt: str) -> None:
+        clean = prompt.strip()[:MAX_PERSONA_CHARS]
+        flag = bool(enabled)
+        with self._state_lock:
+            self.cfg["persona_enabled"] = flag
+            self.cfg["persona_prompt"] = clean
+        update_config({"persona_enabled": flag, "persona_prompt": clean})
+        log.info("Persona updated (enabled=%s)", flag)
 
     def set_mode(self, mode_id: str, label: str = "") -> None:
         def work():

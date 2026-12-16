@@ -29,6 +29,11 @@ QPushButton#status:disabled {{ color: #9cd4ff; }}
 QPushButton#modebtn {{ background: #272938; color: #9cd4ff; font-size: 10px; padding: 1px 6px; border-radius: 5px; border: 1px solid #383b50; }}
 QPushButton#modebtn:hover {{ background: #33364a; color: #ffffff; }}
 QPushButton#modebtn:disabled {{ color: #757682; }}
+QPushButton#personabtn[active="true"] {{ background: #3b2748; color: #f29bd4; border: 1px solid #6b437f; }}
+QPushButton#personabtn[active="true"]:hover {{ background: #4c315d; color: #ffffff; }}
+QFrame#personapanel {{ background: #1b1d28; border-bottom: 1px solid #2b2d3c; }}
+QFrame#personapanel QCheckBox {{ color: #e8eaf2; font-size: 11px; spacing: 6px; }}
+QFrame#personapanel QPushButton {{ padding: 3px 8px; font-size: 11px; }}
 QScrollArea, QWidget#messages {{ background: #16171f; border: none; }}
 QTextBrowser {{ padding: 0px; border: none; selection-background-color: {ACCENT}; }}
 QTextBrowser[kind="user"] {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #6758f5, stop:1 #7b6cff); color: white; border-radius: 11px; font-size: 12px; }}
