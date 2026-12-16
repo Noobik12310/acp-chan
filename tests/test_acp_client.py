@@ -191,3 +191,77 @@ def test_acp_permission_cancel_and_list_sessions_failure(qapp, tmp_path: Path, m
         assert saved["model"] == "m2"
     finally:
         client.shutdown()
+
+
+def test_acp_connect_retries_transient_auth_failure_and_recovers(qapp, tmp_path: Path, monkeypatch):
+    client = _make_client(tmp_path, monkeypatch)
+    client.CONNECT_RETRY_DELAYS = (0.02, 0.02, 0.02)
+    ready_events: list[tuple] = []
+    errors: list[str] = []
+    attempts = 0
+
+    def flaky_connect() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise RuntimeError("Authentication required")
+        client.session_id = "sess-ok"
+        client.ready.emit([], "", [], "auto")
+
+    monkeypatch.setattr(client, "_ensure_connected", flaky_connect)
+    client.ready.connect(lambda *a: ready_events.append(a))
+    client.error_message.connect(errors.append)
+
+    try:
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+        assert attempts == 3
+        assert errors == []
+    finally:
+        client.shutdown()
+
+
+def test_acp_connect_fails_fast_when_binary_missing_and_shutdown_aborts_retry(qapp, tmp_path: Path, monkeypatch):
+    import time
+
+    client1 = _make_client(tmp_path, monkeypatch)
+    client1.CONNECT_RETRY_DELAYS = (5.0,)
+    errors1: list[str] = []
+    attempts1 = 0
+
+    def missing_bin() -> None:
+        nonlocal attempts1
+        attempts1 += 1
+        raise RuntimeError("`agy` binary not found.")
+
+    monkeypatch.setattr(client1, "_ensure_connected", missing_bin)
+    client1.error_message.connect(errors1.append)
+
+    try:
+        t0 = time.monotonic()
+        client1.connect_async()
+        assert wait_until(qapp, lambda: len(errors1) == 1, timeout_s=1.0)
+        assert time.monotonic() - t0 < 1.0
+        assert attempts1 == 1
+    finally:
+        client1.shutdown()
+
+    client2 = _make_client(tmp_path, monkeypatch)
+    client2.CONNECT_RETRY_DELAYS = (10.0,)
+    errors2: list[str] = []
+    attempts2 = 0
+
+    def auth_err() -> None:
+        nonlocal attempts2
+        attempts2 += 1
+        raise RuntimeError("Authentication required")
+
+    monkeypatch.setattr(client2, "_ensure_connected", auth_err)
+    client2.error_message.connect(errors2.append)
+
+    t1 = time.monotonic()
+    client2.connect_async()
+    assert wait_until(qapp, lambda: attempts2 == 1)
+    client2.shutdown()
+    assert time.monotonic() - t1 < 1.0
+    assert errors2 == []

@@ -30,6 +30,8 @@ Security hardening, concurrency fixes, UI performance improvements, and automate
 - Fixed `IpcServer` blocking `waitForReadyRead`, UTF-8 decoding crashes, and `QLocalSocket` leaks.
 - Fixed `QHBoxLayout` leak in `ChatWindow._clear_messages()`, missing `windowHandle()` None check, and header monkey-patching.
 - Fixed potential infinite recursion in `WindowsBackend._on_autostart_toggled()` and aligned Windows autostart registry entry to `agy_chan.pyw`.
+- Added startup auto-retry with backoff in `AcpClient` (`2/4/6/10/15s`) so boot autostart connects automatically once network/keyring/`agy` are ready without showing a transient `Authentication required` error.
+- Resolved Windows race conditions in `AcpClient` config persistence (`set_model`/`set_mode`) and IPC test named-pipe handling.
 - Updated `README.md` repository structure and `.gitignore`.
 
 ## [0.0.1a] — 2026-12-16

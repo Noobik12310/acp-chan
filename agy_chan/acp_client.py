@@ -58,6 +58,8 @@ class AcpClient(QObject):
     sessions_failed = pyqtSignal()
     permissions_cleared = pyqtSignal()
 
+    CONNECT_RETRY_DELAYS: tuple[float, ...] = (2.0, 4.0, 6.0, 10.0, 15.0)
+
     def __init__(self, cfg: dict, *, agy_cmd: list[str] | None = None):
         super().__init__()
         self.cfg = cfg
@@ -79,6 +81,7 @@ class AcpClient(QObject):
         self._open_permissions: set = set()
         self._turn_text_chunks: list[str] = []
         self._stopping = False
+        self._stop_event = threading.Event()
 
     @property
     def running(self) -> bool:
@@ -93,18 +96,51 @@ class AcpClient(QObject):
             self.permissions_cleared.emit()
 
     # --- startup & transport ---
+    @staticmethod
+    def _is_non_retryable_connect_error(err: Exception) -> bool:
+        return "not found" in str(err).lower()
+
     def connect_async(self) -> None:
         threading.Thread(target=self._connect_thread, daemon=True).start()
 
     def _connect_thread(self) -> None:
-        try:
-            self._ensure_connected()
-        except Exception as e:
-            log_error(f"ACP connect error: {e}")
-            self.error_message.emit(f"{e}\nHint: run `agy` (or `agy login`) in a terminal if the CLI is not signed in.")
+        delays = self.CONNECT_RETRY_DELAYS
+        total = len(delays) + 1
+        last_err: Exception | None = None
+
+        for attempt in range(1, total + 1):
+            if self._stop_event.is_set():
+                return
+            try:
+                self._ensure_connected()
+                return
+            except Exception as e:
+                last_err = e
+                if self._stop_event.is_set():
+                    return
+                if self._is_non_retryable_connect_error(e) or attempt >= total:
+                    break
+                delay = delays[attempt - 1]
+                log.warning(
+                    "ACP connect attempt %d/%d failed (%s); retrying in %.1fs",
+                    attempt,
+                    total,
+                    e,
+                    delay,
+                )
+                if self._stop_event.wait(delay):
+                    return
+
+        if last_err is not None and not self._stop_event.is_set():
+            log_error(f"ACP connect error: {last_err}")
+            self.error_message.emit(
+                f"{last_err}\nHint: run `agy` (or `agy login`) in a terminal if the CLI is not signed in."
+            )
 
     def _ensure_connected(self) -> None:
         with self._connect_lock:
+            if self._stop_event.is_set():
+                raise RuntimeError("ACP client is shutting down.")
             if self.proc is not None and self.proc.poll() is None and self.session_id:
                 return
             self._terminate_proc()
@@ -142,24 +178,28 @@ class AcpClient(QObject):
             threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True).start()
             threading.Thread(target=self._stderr_loop, args=(self.proc,), daemon=True).start()
 
-            init = self._rpc(
-                "initialize",
-                {
-                    "protocolVersion": 1,
-                    "clientCapabilities": {},
-                    "clientInfo": {"name": APP_ID, "version": __version__},
-                },
-                timeout=20.0,
-            )
-            if "error" in init:
-                raise RuntimeError(init["error"].get("message", "Initialize failed"))
+            try:
+                init = self._rpc(
+                    "initialize",
+                    {
+                        "protocolVersion": 1,
+                        "clientCapabilities": {},
+                        "clientInfo": {"name": APP_ID, "version": __version__},
+                    },
+                    timeout=20.0,
+                )
+                if "error" in init:
+                    raise RuntimeError(init["error"].get("message", "Initialize failed"))
 
-            sess = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
-            if "error" in sess:
-                raise RuntimeError(sess["error"].get("message", "session/new failed"))
-            res = sess.get("result") or {}
-            self._apply_session_meta(res)
-            self._apply_saved_prefs()
+                sess = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
+                if "error" in sess:
+                    raise RuntimeError(sess["error"].get("message", "session/new failed"))
+                res = sess.get("result") or {}
+                self._apply_session_meta(res)
+                self._apply_saved_prefs()
+            except Exception:
+                self._terminate_proc()
+                raise
             log.info("ACP session ready (models=%d, modes=%d)", len(self.available_models), len(self.available_modes))
             self.ready.emit(
                 self.available_models,
@@ -528,6 +568,7 @@ class AcpClient(QObject):
 
     def shutdown(self) -> None:
         self._stopping = True
+        self._stop_event.set()
         self.cancel()
         self._terminate_proc()
 
