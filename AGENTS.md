@@ -40,6 +40,7 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 - Stay strictly scoped to the user's current task — do not refactor unrelated modules or change UI/features unless requested.
 - Never log user prompts, chat contents, tokens, or screenshots.
 - Git: make clean, focused local commits only when asked. Never `git push` or create GitHub releases unless explicitly instructed.
+- Keeping `AGENTS.md` current: if a task changes module layout, contracts, or uncovers a real platform pitfall, suggest a brief update to `AGENTS.md` at the end of your reply (keep the file under ~80 lines), and only edit it after the user confirms.
 
 ## Local Verification & Run
 ```bash
