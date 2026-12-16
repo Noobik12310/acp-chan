@@ -413,10 +413,10 @@ class AcpClient(QObject):
                 if "error" in r:
                     self.error_message.emit(r["error"].get("message", "Failed to switch model"))
                     return
-                self.current_model_id = model_id
                 with self._state_lock:
                     self.cfg["model"] = model_id
                 update_config({"model": model_id})
+                self.current_model_id = model_id
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
                 self.info_message.emit(f"Model: {label or model_id}")
             except Exception as e:
@@ -432,10 +432,10 @@ class AcpClient(QObject):
                 if "error" in r:
                     self.error_message.emit(r["error"].get("message", "Failed to switch mode"))
                     return
-                self.current_mode_id = mode_id
                 with self._state_lock:
                     self.cfg["mode"] = mode_id
                 update_config({"mode": mode_id})
+                self.current_mode_id = mode_id
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
                 self.info_message.emit(f"Mode: {label or mode_id}")
             except Exception as e:

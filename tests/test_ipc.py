@@ -1,6 +1,7 @@
 """Tests for hardened single-instance lock and local IPC server."""
 from __future__ import annotations
 
+import threading
 import uuid
 from pathlib import Path
 
@@ -14,16 +15,25 @@ def _unique_server() -> str:
     return f"agy-chan-test-{uuid.uuid4().hex[:12]}"
 
 
+def _send_ipc_threaded(qapp, cmd: str, server_name: str) -> bool:
+    result: list[bool] = []
+    t = threading.Thread(target=lambda: result.append(send_ipc(cmd, server_name=server_name)))
+    t.start()
+    assert wait_until(qapp, lambda: not t.is_alive())
+    t.join(timeout=1.0)
+    return bool(result and result[0])
+
+
 def test_ipc_server_user_access_and_commands(qapp):
     name = _unique_server()
     received: list[str] = []
     srv = IpcServer(received.append, server_name=name)
     try:
         assert srv.server.socketOptions() & QLocalServer.SocketOption.UserAccessOption
-        assert send_ipc("toggle", server_name=name)
+        assert _send_ipc_threaded(qapp, "toggle", name)
         assert wait_until(qapp, lambda: received == ["toggle"])
 
-        assert send_ipc("show", server_name=name)
+        assert _send_ipc_threaded(qapp, "show", name)
         assert wait_until(qapp, lambda: received == ["toggle", "show"])
     finally:
         srv.close()

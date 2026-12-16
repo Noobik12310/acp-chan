@@ -186,7 +186,7 @@ def test_acp_permission_cancel_and_list_sessions_failure(qapp, tmp_path: Path, m
         assert any("History unavailable" in e for e in errors)
 
         client.set_model("m2", "Model 2")
-        assert wait_until(qapp, lambda: client.current_model_id == "m2")
+        assert wait_until(qapp, lambda: len(ready_events) == 2 and client.current_model_id == "m2")
         saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
         assert saved["model"] == "m2"
     finally:
