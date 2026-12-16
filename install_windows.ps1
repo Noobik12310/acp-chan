@@ -21,7 +21,7 @@ Write-Host "[1/4] Checking PyQt6..."
 & $PythonExe -c "import PyQt6.QtWidgets, PyQt6.QtNetwork" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing PyQt6..."
-    & $PythonExe -m pip install --user --only-binary=:all: PyQt6
+    & $PythonExe -m pip install --user --only-binary=:all: "PyQt6>=6.5,<7"
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to install PyQt6."
     }
@@ -48,12 +48,14 @@ $SpritePath = Join-Path $RepoDir "sprites\sit_idle.png"
 if (Test-Path $SpritePath) {
     $prevQpa = $env:QT_QPA_PLATFORM
     $env:QT_QPA_PLATFORM = "offscreen"
-    $icoCode = @"
+    $icoCode = @'
 import sys
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication, QImage, QPainter
-app = QGuiApplication(sys.argv)
-img = QImage(r'$SpritePath').convertToFormat(QImage.Format.Format_RGBA8888)
+
+sprite_path, ico_path = sys.argv[1], sys.argv[2]
+app = QGuiApplication([sys.argv[0]])
+img = QImage(sprite_path).convertToFormat(QImage.Format.Format_RGBA8888)
 if not img.isNull():
     side = max(img.width(), img.height())
     sq = QImage(side, side, QImage.Format.Format_RGBA8888)
@@ -62,10 +64,10 @@ if not img.isNull():
     p.drawImage((side - img.width()) // 2, (side - img.height()) // 2, img)
     p.end()
     sq = sq.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    ok = sq.save(r'$IcoPath', 'ICO')
+    ok = sq.save(ico_path, 'ICO')
     print('ICO saved:' if ok else 'ICO failed')
-"@
-    & $PythonExe -c $icoCode
+'@
+    & $PythonExe -c $icoCode $SpritePath $IcoPath
     if ($null -eq $prevQpa) { Remove-Item Env:\QT_QPA_PLATFORM -ErrorAction SilentlyContinue } else { $env:QT_QPA_PLATFORM = $prevQpa }
 }
 
@@ -89,7 +91,7 @@ if ($Autostart) {
     if (-not (Test-Path $RunPath)) {
         New-Item -Path $RunPath -Force | Out-Null
     }
-    Set-ItemProperty -Path $RunPath -Name "Agy-chan" -Value "`"$PythonW`" `"$PyScript`""
+    Set-ItemProperty -Path $RunPath -Name "Agy-chan" -Value "`"$PythonW`" `"$PywScript`""
     Write-Host "Autostart enabled in HKCU Run."
 } else {
     Write-Host "Autostart skipped (pass -Autostart to enable, or toggle it in the tray menu)."

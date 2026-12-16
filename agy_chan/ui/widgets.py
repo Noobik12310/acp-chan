@@ -1,11 +1,21 @@
 """Chat QSS stylesheet and reusable chat widgets (MessageView, ChatScrollArea, Input)."""
 from __future__ import annotations
 
+import logging
 import math
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QTextOption
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QTextOption
 from PyQt6.QtWidgets import QFrame, QPlainTextEdit, QScrollArea, QSizePolicy, QTextBrowser, QTextEdit
+
+log = logging.getLogger(__name__)
+
+_SAFE_LINK_SCHEMES = frozenset({"http", "https"})
+
+
+def is_safe_external_url(url: QUrl) -> bool:
+    """Allow opening only valid http(s) links from rendered chat messages."""
+    return url.isValid() and url.scheme().lower() in _SAFE_LINK_SCHEMES and bool(url.host())
 
 
 ACCENT = "#7c6cff"
@@ -52,15 +62,18 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 class MessageView(QTextBrowser):
     """Message bubble with accurate word wrapping and width-aware sizing."""
 
-    def __init__(self, kind: str, text: str = ""):
+    def __init__(self, kind: str, text: str = "", *, max_height: int | None = None):
         super().__init__()
         self.kind = kind
         self._raw_text = ""
         self._last_max_w = 280
+        self._max_height = max_height
         self.setProperty("kind", kind)
         self.setReadOnly(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setOpenExternalLinks(True)
+        self.setOpenExternalLinks(False)
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self._on_anchor_clicked)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -88,6 +101,12 @@ class MessageView(QTextBrowser):
         self.setViewportMargins(self._pad_x, self._pad_y, self._pad_x, self._pad_y)
         self.set_content(text)
 
+    def _on_anchor_clicked(self, url: QUrl) -> None:
+        if is_safe_external_url(url):
+            QDesktopServices.openUrl(url)
+        else:
+            log.warning("Blocked unsafe link scheme: %s", url.scheme() or "<empty>")
+
     def set_content(self, text: str) -> None:
         self._raw_text = text
         if self.kind == "assistant":
@@ -114,7 +133,13 @@ class MessageView(QTextBrowser):
 
         doc.setTextWidth(inner_w)
         inner_h = math.ceil(doc.size().height())
-        self.setFixedSize(inner_w + h_pad, max(16, inner_h) + v_pad)
+        total_h = max(16, inner_h) + v_pad
+        if self._max_height is not None and total_h > self._max_height:
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.setFixedSize(inner_w + h_pad, self._max_height)
+        else:
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.setFixedSize(inner_w + h_pad, total_h)
 
 
 class ChatScrollArea(QScrollArea):

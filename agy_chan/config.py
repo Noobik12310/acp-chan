@@ -6,6 +6,9 @@ import logging
 import os
 import re
 import sys
+import tempfile
+import threading
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import IS_WINDOWS, ROOT_DIR
@@ -21,6 +24,7 @@ else:
     LOG_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "agy-chan" / "agy-chan.log"
 
 CONFIG_FILE = CONFIG_DIR / "config.json"
+LOCK_FILE = Path(tempfile.gettempdir()) / f"{SERVER_NAME}.lock"
 SPRITES_DIR = ROOT_DIR / "sprites"
 ASSETS_DIR = ROOT_DIR / "assets"
 
@@ -31,6 +35,7 @@ LOG_BACKUP_COUNT = 3
 
 _LOGGING_READY = False
 _CONSOLE_HANDLER: logging.Handler | None = None
+_CONFIG_LOCK = threading.Lock()
 
 DEFAULT_CONFIG = {
     "model": "gemini-4-hydrogen-medium",
@@ -38,6 +43,33 @@ DEFAULT_CONFIG = {
     "cwd": str(Path.home()),
     "hotkey": "win+shift+a",
 }
+
+
+def _ensure_private_dir(path: Path) -> None:
+    """Create directory and restrict permissions to owner-only on POSIX."""
+    path.mkdir(parents=True, exist_ok=True)
+    if not IS_WINDOWS:
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+
+
+class _PrivateRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler that creates log files with 0o600 permissions on POSIX."""
+
+    def _open(self):
+        if IS_WINDOWS:
+            return super()._open()
+        flags = os.O_CREAT | os.O_APPEND | os.O_WRONLY
+        if hasattr(os, "O_CLOEXEC"):
+            flags |= os.O_CLOEXEC
+        fd = os.open(self.baseFilename, flags, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        return os.fdopen(fd, self.mode, encoding=self.encoding, errors=self.errors)
 
 
 def setup_logging(debug: bool = False) -> logging.Logger:
@@ -50,10 +82,8 @@ def setup_logging(debug: bool = False) -> logging.Logger:
     if not _LOGGING_READY:
         formatter = logging.Formatter(LOG_FORMAT)
         try:
-            from logging.handlers import RotatingFileHandler
-
-            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            file_handler = RotatingFileHandler(
+            _ensure_private_dir(LOG_FILE.parent)
+            file_handler = _PrivateRotatingFileHandler(
                 LOG_FILE,
                 maxBytes=LOG_MAX_BYTES,
                 backupCount=LOG_BACKUP_COUNT,
@@ -94,19 +124,61 @@ def log_error(msg: str) -> None:
         pass
 
 
-def load_config() -> dict:
+def _write_config_unlocked(cfg: dict) -> None:
+    _ensure_private_dir(CONFIG_DIR)
+    payload = json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")
+    fd, tmp_path = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=str(CONFIG_DIR))
+    try:
+        if not IS_WINDOWS:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, CONFIG_FILE)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _load_config_unlocked() -> dict:
     cfg = dict(DEFAULT_CONFIG)
     try:
-        cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+        raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            cfg.update(raw)
+        else:
+            log_error("config error: root JSON value is not an object")
     except FileNotFoundError:
-        save_config(cfg)
+        _write_config_unlocked(cfg)
     except Exception as e:
         log_error(f"config error: {e}")
     return cfg
 
 
+def load_config() -> dict:
+    with _CONFIG_LOCK:
+        return _load_config_unlocked()
+
+
 def save_config(cfg: dict) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    if not IS_WINDOWS:
-        CONFIG_FILE.chmod(0o600)
+    with _CONFIG_LOCK:
+        _write_config_unlocked(cfg)
+
+
+def update_config(updates: dict) -> dict:
+    """Atomically load, merge updates, and persist config.json."""
+    with _CONFIG_LOCK:
+        cfg = _load_config_unlocked()
+        cfg.update(updates)
+        _write_config_unlocked(cfg)
+        return cfg
