@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Agy-chan
+GenericName=Antigravity Assistant
+Comment=Lightweight floating Antigravity client with an animated mascot
+Exec=python3 /path/to/agy-chan/agy_chan.py --show
+Icon=agy-chan
+Terminal=false
+Categories=Utility;
+Keywords=ai;assistant;antigravity;agy;chat;mascot;
+StartupWMClass=agy-chan
