@@ -25,6 +25,7 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
   - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
 - **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
 - **UI security (`ui/widgets.py`, `ui/chat.py`):** keep `MessageView` restricted to `http`/`https` links; never auto-focus "Allow" buttons on permission cards (350 ms click guard).
+- **Persona (`ui/chat.py`, `acp_client.py`):** inline `♡` editor toggles/saves `persona_enabled`/`persona_prompt` in `config.json`; `<agy-chan-persona>` is stripped on `user_message_chunk` replay.
 - **Hyprland 0.57+ backend (`backends/hyprland.py`):**
   - **Lua-only:** do not add or migrate to legacy `hyprland.conf` syntax.
   - **Window titles are contracts:** `Agy-chan` (`10x10` anchor) and `Agy-chan Chat` (`270x355` card) must match `hypr-agy-chan.lua` and `_hypr_window_pos` / `_hypr_move_window`.
