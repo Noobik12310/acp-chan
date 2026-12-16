@@ -51,7 +51,7 @@ from PyQt6.QtWidgets import (
 # ─────────────────────────── settings ───────────────────────────
 
 APP_ID = "agy-chan"
-__version__ = "0.0.1"
+__version__ = "0.0.1a"
 if IS_WINDOWS:
     _safe_user = re.sub(r"[^a-zA-Z0-9_-]", "_", os.environ.get("USERNAME", "user")).lower()
     SERVER_NAME = f"agy-chan-{_safe_user}"
@@ -133,9 +133,9 @@ def _build_app_icon(sprites: SpriteSet) -> QIcon:
         p.drawPixmap((side - pm.width()) // 2, (side - pm.height()) // 2, pm)
         p.end()
         return QIcon(sq)
-    svg = Path(__file__).parent / "agy-chan.svg"
-    if svg.exists():
-        return QIcon(str(svg))
+    icon_png = Path(__file__).parent / "assets" / "icon.png"
+    if icon_png.exists():
+        return QIcon(str(icon_png))
     return QIcon()
 
 
@@ -2926,9 +2926,6 @@ def main():
         qapp.setDesktopFileName(APP_ID)
     qapp.setApplicationName(APP_ID)
     qapp.setQuitOnLastWindowClosed(False)
-    icon = _build_app_icon(SpriteSet())
-    if not icon.isNull():
-        qapp.setWindowIcon(icon)
 
     if arg in ("--toggle", "--show", "--quit"):
         if send_ipc(arg[2:]):
@@ -2939,6 +2936,9 @@ def main():
         return 0
 
     _app = App(qapp)
+    icon = _build_app_icon(_app.sprites)
+    if not icon.isNull():
+        qapp.setWindowIcon(icon)
     if arg in ("--toggle", "--show"):
         _app.show_chat()
     return qapp.exec()
