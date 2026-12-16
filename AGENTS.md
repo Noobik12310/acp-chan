@@ -5,12 +5,13 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 ## Module Map
 - `agy_chan.py` / `agy_chan.pyw` — thin root entrypoints (`agy_chan.pyw` imports `main` from `agy_chan/__init__.py` for console-less `pythonw.exe`).
 - `agy_chan/__init__.py` — `APP_ID`, `__version__`, `IS_WINDOWS`, `ROOT_DIR`, lazy `main()`.
-- `agy_chan/config.py` — OS paths (`%APPDATA%` / `$XDG_CONFIG_HOME`), `config.json`, `log_error()`.
-- `agy_chan/acp_client.py` — `find_agy_binary()`, `AcpClient` (NDJSON JSON-RPC 2.0 over `agy acp` stdio).
-- `agy_chan/ipc.py` — `send_ipc()`, `IpcServer` (`QLocalServer` single-instance control).
-- `agy_chan/app.py` — `App` wiring, `install_crash_guard()`, CLI `main()`.
-- `agy_chan/backends/` — `base.py` (`PlatformBackend`), `hyprland.py` (`HyprlandBackend`), `windows.py` (`WindowsBackend`), `__init__.py` (`get_backend()`).
-- `agy_chan/ui/` — `sprites.py` (`SpriteSet`, hit masks, `build_app_icon`), `effects.py`, `mascot.py` (`MascotWindow`, `MascotCanvas`), `peek_stage.py` (`PeekStage`), `widgets.py` (`STYLE`, `MessageView`, `Input`), `chat.py` (`ChatWindow`).
+- `agy_chan/config.py` — OS paths (`%APPDATA%` / `$XDG_CONFIG_HOME`), atomic `config.json` (`0o600`), rotating logs (`2 MB × 3`, `0o600`).
+- `agy_chan/acp_client.py` — `find_agy_binary()`, `AcpClient` (NDJSON JSON-RPC 2.0 over `agy acp` stdio, `_state_lock`).
+- `agy_chan/ipc.py` — `InstanceLock` (`QLockFile`), `send_ipc()`, `IpcServer` (`QLocalServer` user-only async control).
+- `agy_chan/app.py` — `App` wiring, `install_crash_guard()` (sys/thread/Qt hooks), CLI `main()` (`--debug`/`--toggle`/`--show`/`--quit`).
+- `agy_chan/backends/` — `base.py` (`PlatformBackend` + `capture_screenshot_async`), `hyprland.py`, `windows.py`, `__init__.py` (`get_backend()`).
+- `agy_chan/ui/` — `sprites.py`, `effects.py`, `mascot.py`, `peek_stage.py`, `widgets.py` (`STYLE`, `MessageView` http/https-only links, `Input`), `chat.py` (`ChatWindow`, throttled streaming, permission guard).
+- `pyproject.toml`, `tests/`, `.github/workflows/ci.yml` — packaging metadata, offscreen `pytest` suite, and `ruff`+`pytest` CI.
 - `hypr-agy-chan.lua` — Hyprland 0.57+ Lua-only config (`hl.window_rule` for `Agy-chan` `10x10` and `Agy-chan Chat` `270x355`, autostart, `SUPER+SHIFT+A`).
 - `install_windows.ps1` — PyQt6 check/install, `agy-chan.ico` build, Start Menu `.lnk` (`pythonw.exe agy_chan.pyw`), optional `-Autostart`.
 
@@ -22,14 +23,15 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
   - Spawns `agy acp` (`CREATE_NO_WINDOW` on Windows) over stdio NDJSON JSON-RPC 2.0.
   - Lifecycle: `initialize` (`protocolVersion: 1`) → `session/new` → apply saved `session/set_model` / `session/set_mode`.
   - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
-- **Single-instance IPC (`ipc.py`):** socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
+- **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
+- **UI security (`ui/widgets.py`, `ui/chat.py`):** keep `MessageView` restricted to `http`/`https` links; never auto-focus "Allow" buttons on permission cards (350 ms click guard).
 - **Hyprland 0.57+ backend (`backends/hyprland.py`):**
   - **Lua-only:** do not add or migrate to legacy `hyprland.conf` syntax.
   - **Window titles are contracts:** `Agy-chan` (`10x10` anchor) and `Agy-chan Chat` (`270x355` card) must match `hypr-agy-chan.lua` and `_hypr_window_pos` / `_hypr_move_window`.
   - **Popups, not subsurfaces:** `MascotCanvas` and `PeekStage` use `Qt.WindowType.ToolTip` (`xdg_popup`) to stay out of `j/clients` and receive pointer input outside the parent rect.
   - **Input mask:** use `QWindow.setMask()` (`set_input_mask`), never `QWidget.setMask()` (breaks `WA_TranslucentBackground` on Wayland).
   - **Drag & position sync:** `_PopupWindowDrag` moves the parent via `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` (`eval hl.dispatch(hl.dsp.window.move(...))`). `restore_window_pos` (`15/60/160ms`) and `recenter_if_slid` (`260/450ms`) compensate for `xdg_toplevel` recreation and open-animation `SLIDE_X`.
-  - **Screenshots:** requires `grim` in `PATH`.
+  - **Screenshots:** `capture_screenshot_async` runs `grim` off the GUI thread (focused monitor via `j/monitors`); requires `grim` in `PATH`.
 - **Windows backend (`backends/windows.py`):**
   - Under `pythonw.exe`, `sys.stdout` and `sys.stderr` can be `None` — never assume a console exists.
   - `MascotWindow` (`188x184`) and `ChatWindow` (`270x462` with embedded `PeekStage` + `QSizeGrip`) use `WindowStaysOnTopHint | Tool` + `WA_TranslucentBackground` (`set_input_mask` is a no-op).
@@ -45,8 +47,10 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 
 ## Local Verification & Run
 ```bash
-# Syntax check
-python3 -m compileall -q agy_chan agy_chan.py agy_chan.pyw
+# Syntax, tests & lint
+python3 -m compileall -q agy_chan tests agy_chan.py agy_chan.pyw
+QT_QPA_PLATFORM=offscreen pytest
+ruff check agy_chan tests agy_chan.py agy_chan.pyw
 
 # Entrypoint & lazy backend check (Linux)
 python3 agy_chan.py --version && python3 agy_chan.pyw --version
