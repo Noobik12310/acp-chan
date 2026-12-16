@@ -1,0 +1,81 @@
+"""Tests for configuration persistence, file permissions, and private rotating logs."""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import threading
+from pathlib import Path
+
+from agy_chan import IS_WINDOWS, config
+
+
+def _patch_paths(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
+    cfg_dir = tmp_path / "cfg"
+    cfg_file = cfg_dir / "config.json"
+    log_file = tmp_path / "logs" / "agy-chan.log"
+    monkeypatch.setattr(config, "CONFIG_DIR", cfg_dir)
+    monkeypatch.setattr(config, "CONFIG_FILE", cfg_file)
+    monkeypatch.setattr(config, "LOG_FILE", log_file)
+    return cfg_file, log_file
+
+
+def test_save_and_load_config_permissions_and_atomicity(monkeypatch, tmp_path: Path):
+    cfg_file, _ = _patch_paths(monkeypatch, tmp_path)
+    config.save_config({"model": "test-model", "mode": "safe"})
+
+    assert cfg_file.is_file()
+    leftovers = list(cfg_file.parent.glob("*.tmp"))
+    assert leftovers == []
+    if not IS_WINDOWS:
+        assert stat.S_IMODE(cfg_file.stat().st_mode) == 0o600
+        assert stat.S_IMODE(cfg_file.parent.stat().st_mode) == 0o700
+
+    loaded = config.load_config()
+    assert loaded["model"] == "test-model"
+    assert loaded["mode"] == "safe"
+    assert "hotkey" in loaded
+
+
+def test_load_config_handles_non_dict_json(monkeypatch, tmp_path: Path):
+    cfg_file, _ = _patch_paths(monkeypatch, tmp_path)
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    cfg_file.write_text('["not", "an", "object"]', encoding="utf-8")
+
+    loaded = config.load_config()
+    assert loaded["mode"] == config.DEFAULT_CONFIG["mode"]
+
+
+def test_update_config_is_thread_safe(monkeypatch, tmp_path: Path):
+    cfg_file, _ = _patch_paths(monkeypatch, tmp_path)
+    config.save_config(dict(config.DEFAULT_CONFIG))
+
+    errors: list[Exception] = []
+
+    def worker(i: int) -> None:
+        try:
+            config.update_config({f"k{i}": i})
+        except Exception as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    data = json.loads(cfg_file.read_text(encoding="utf-8"))
+    for i in range(12):
+        assert data[f"k{i}"] == i
+
+
+def test_private_rotating_log_handler_permissions(tmp_path: Path):
+    log_path = tmp_path / "private.log"
+    handler = config._PrivateRotatingFileHandler(log_path, maxBytes=4096, backupCount=1, encoding="utf-8")
+    try:
+        assert log_path.is_file()
+        if not IS_WINDOWS:
+            assert stat.S_IMODE(os.stat(log_path).st_mode) == 0o600
+    finally:
+        handler.close()

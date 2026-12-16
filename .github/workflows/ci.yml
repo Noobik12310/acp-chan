@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "0.*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install system Qt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest ruff
+
+      - name: Syntax check
+        run: python -m compileall -q agy_chan agy_chan.py agy_chan.pyw
+
+      - name: Lint with ruff
+        run: ruff check agy_chan tests agy_chan.py agy_chan.pyw
+
+      - name: Run tests (offscreen Qt)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest

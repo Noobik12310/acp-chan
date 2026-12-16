@@ -1,0 +1,210 @@
+"""Security and reliability tests for chat UI widgets and permission cards."""
+from __future__ import annotations
+
+from PyQt6.QtCore import QUrl
+from PyQt6.QtWidgets import QPushButton
+
+from agy_chan.acp_client import AcpClient
+from agy_chan.ui.chat import ChatWindow
+from agy_chan.ui.sprites import SpriteSet
+from agy_chan.ui.widgets import MessageView, is_safe_external_url
+from tests.conftest import wait_until
+
+
+def test_is_safe_external_url_allows_only_http_https():
+    assert is_safe_external_url(QUrl("https://github.com/Noobik12310/agy-chan"))
+    assert is_safe_external_url(QUrl("http://example.com/path?x=1"))
+
+    for dangerous in (
+        "file:///etc/passwd",
+        "smb://attacker.local/share",
+        "javascript:alert(1)",
+        "ms-msdt:/id",
+        "mailto:test@example.com",
+        "/local/relative/path",
+        "https://",
+        "",
+    ):
+        assert not is_safe_external_url(QUrl(dangerous)), f"Expected blocked: {dangerous}"
+
+
+def test_message_view_blocks_unsafe_links_and_caps_height(qapp, monkeypatch):
+    opened: list[str] = []
+    monkeypatch.setattr(
+        "agy_chan.ui.widgets.QDesktopServices.openUrl",
+        lambda url: opened.append(url.toString()) or True,
+    )
+
+    view = MessageView("assistant", "[ok](https://example.com) [bad](file:///etc/passwd)")
+    assert not view.openExternalLinks()
+    assert not view.openLinks()
+
+    view._on_anchor_clicked(QUrl("file:///etc/passwd"))
+    view._on_anchor_clicked(QUrl("smb://evil/share"))
+    assert opened == []
+
+    view._on_anchor_clicked(QUrl("https://example.com/docs"))
+    assert opened == ["https://example.com/docs"]
+
+    long_preview = MessageView("tool", "\n".join(f"line {i}" for i in range(60)), max_height=120)
+    long_preview.sync_size(240)
+    assert long_preview.height() <= 120
+
+
+def test_permission_card_no_autofocus_and_cancel_handling(qapp, tmp_path):
+    sprites = SpriteSet(directory=tmp_path)  # empty sprite dir uses fallback cleanly
+    client = AcpClient({"model": "m1", "mode": "auto", "cwd": str(tmp_path)})
+    chat = ChatWindow(client, {"model": "m1", "mode": "auto"}, sprites)
+    chat.PERMISSION_CLICK_GUARD_MS = 60
+
+    try:
+        chat.show()
+        qapp.processEvents()
+        chat.input.setFocus()
+
+        client._open_permissions.add("p-1")
+        chat._on_permission_request(
+            "p-1",
+            "run_command",
+            "Run shell",
+            "rm -rf /tmp/demo",
+            [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+        )
+
+        card, _code = chat._cards[-1]
+        buttons = card.findChildren(QPushButton)
+        assert len(buttons) == 2
+        # Buttons start disabled during click guard and never steal keyboard focus
+        assert all(not b.isEnabled() for b in buttons)
+        assert not buttons[0].hasFocus()
+
+        # Cancelling before guard timer elapses must keep buttons permanently disabled
+        client.permissions_cleared.emit()
+        assert wait_until(qapp, lambda: False, timeout_s=0.12) or True
+        assert all(not b.isEnabled() for b in buttons)
+
+        # Positive path: after guard timer expires, clicking Allow sends reply once
+        sent_replies: list[tuple] = []
+        client._open_permissions.add("p-2")
+        orig_reply = client.reply_permission
+
+        def spy_reply(pid, opt_id):
+            sent_replies.append((pid, opt_id))
+            return orig_reply(pid, opt_id)
+
+        client.reply_permission = spy_reply
+        chat._on_permission_request(
+            "p-2",
+            "write_file",
+            "Write file",
+            '{"path": "demo.txt"}',
+            [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+            ],
+        )
+        card2, _ = chat._cards[-1]
+        buttons2 = card2.findChildren(QPushButton)
+        assert all(not b.isEnabled() for b in buttons2)
+        assert wait_until(qapp, lambda: buttons2[0].isEnabled(), timeout_s=0.5)
+        buttons2[0].click()
+        assert sent_replies == [("p-2", "allow")]
+        assert buttons2[0].text() == "✓ Allow"
+        assert all(not b.isEnabled() for b in buttons2)
+    finally:
+        chat._allow_close = True
+        chat.close()
+
+
+def test_stream_throttling_clear_messages_and_history_recovery(qapp, tmp_path, monkeypatch):
+    sprites = SpriteSet(directory=tmp_path)
+    client = AcpClient({"model": "m1", "mode": "auto", "cwd": str(tmp_path)})
+    chat = ChatWindow(client, {"model": "m1", "mode": "auto"}, sprites)
+
+    try:
+        render_calls = 0
+        orig_set_content = MessageView.set_content
+
+        def counting_set_content(self, text: str) -> None:
+            nonlocal render_calls
+            if self.kind == "assistant":
+                render_calls += 1
+            orig_set_content(self, text)
+
+        monkeypatch.setattr(MessageView, "set_content", counting_set_content)
+
+        for i in range(40):
+            chat._on_stream_delta(f"tok{i} ")
+        # Coalesced: far fewer renders than 40 chunks
+        assert render_calls < 10
+
+        chat._on_stream_end()
+        assert chat._bubbles[-1][0]._raw_text.startswith("tok0 tok1 ")
+        assert chat._bubbles[-1][0]._raw_text.endswith("tok39 ")
+
+        # History button recovers when sessions_failed fires
+        chat.hist_btn.setEnabled(False)
+        client.sessions_failed.emit()
+        qapp.processEvents()
+        assert chat.hist_btn.isEnabled()
+
+        # _clear_messages cleans all row layouts back to the initial stretch
+        chat._clear_messages()
+        assert chat.msgs.count() == 1
+        assert chat._bubbles == []
+        assert chat._cards == []
+    finally:
+        chat._allow_close = True
+        chat.close()
+
+
+def test_failed_screenshot_restores_input_and_does_not_send_prompt(qapp, tmp_path, monkeypatch):
+    from agy_chan import app as app_mod
+
+    sent_prompts: list[tuple[str, str | None]] = []
+
+    class _DummyBackend:
+        def capture_screenshot_async(self, _ref, on_done):
+            on_done(None, "grim failed")
+
+        def show_mascot_at_saved_pos(self, _app):
+            pass
+
+        def prepare_show_chat(self, _app):
+            pass
+
+        def after_show_chat(self, _app):
+            pass
+
+    sprites = SpriteSet(directory=tmp_path)
+    client = AcpClient({"model": "m1", "mode": "auto", "cwd": str(tmp_path)})
+    monkeypatch.setattr(client, "send_prompt", lambda text, img=None: sent_prompts.append((text, img)))
+    chat = ChatWindow(client, {"model": "m1", "mode": "auto"}, sprites)
+
+    stub_app = app_mod.App.__new__(app_mod.App)
+    stub_app.client = client
+    stub_app.chat = chat
+    stub_app.mascot = type("_M", (), {
+        "geometry": lambda self: chat.geometry(),
+        "hide": lambda self: None,
+        "clear_done": lambda self: None,
+    })()
+    stub_app.backend = _DummyBackend()
+    stub_app._capturing_screenshot = False
+    stub_app._suppress_mascot_on_hide = False
+
+    try:
+        chat.show()
+        qapp.processEvents()
+        stub_app.take_screenshot_then_send("check my screen")
+        assert wait_until(qapp, lambda: not stub_app._capturing_screenshot, timeout_s=1.5)
+        assert sent_prompts == []
+        assert chat.input.toPlainText() == "check my screen"
+        assert any("Screenshot failed" in b._raw_text for b, kind in chat._bubbles if kind == "error")
+    finally:
+        chat._allow_close = True
+        chat.close()
+
