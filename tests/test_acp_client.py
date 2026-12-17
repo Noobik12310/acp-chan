@@ -318,3 +318,103 @@ def test_acp_persona_end_to_end_toggle_and_persistence(qapp, tmp_path: Path, mon
         assert sent2 == "plain prompt"
     finally:
         client.shutdown()
+
+
+def test_acp_capabilities_config_options_and_provider_switch(qapp, tmp_path: Path, monkeypatch):
+    config_opt_script = textwrap.dedent(
+        """\
+        import json
+        import sys
+
+        def send(obj):
+            sys.stdout.write(json.dumps(obj) + "\\n")
+            sys.stdout.flush()
+
+        for raw in sys.stdin:
+            line = raw.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            mid = msg.get("id")
+            method = msg.get("method")
+            params = msg.get("params") or {}
+
+            if method == "initialize":
+                send({
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "result": {
+                        "protocolVersion": 1,
+                        "agentCapabilities": {
+                            "loadSession": False,
+                            "promptCapabilities": {"image": False},
+                        },
+                    },
+                })
+            elif method == "session/new":
+                send({
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "result": {
+                        "sessionId": "cfg-sess-1",
+                        "configOptions": [
+                            {
+                                "id": "model_opt",
+                                "category": "model",
+                                "currentValue": "claude-sonnet",
+                                "options": [
+                                    {"value": "claude-sonnet", "name": "Sonnet"},
+                                    {"value": "claude-opus", "name": "Opus"},
+                                ],
+                            },
+                            {
+                                "id": "mode_opt",
+                                "category": "mode",
+                                "currentValue": "ask",
+                                "options": [
+                                    {"value": "ask", "name": "Ask"},
+                                    {"value": "auto", "name": "Auto"},
+                                ],
+                            },
+                        ],
+                    },
+                })
+            elif method == "session/set_config_option":
+                send({"jsonrpc": "2.0", "id": mid, "result": {"ok": params}})
+        """
+    )
+    script = tmp_path / "cfg_acp.py"
+    script.write_text(config_opt_script, encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    cfg = {"provider": "agy", "model": "", "mode": "", "cwd": str(tmp_path)}
+    client = AcpClient(cfg, agy_cmd=[sys.executable, "-u", str(script)])
+    caps_events: list[dict] = []
+    ready_events: list[tuple] = []
+    provider_events: list[tuple[str, str]] = []
+
+    client.capabilities_changed.connect(caps_events.append)
+    client.ready.connect(lambda *a: ready_events.append(a))
+    client.provider_changed.connect(lambda pid, pname: provider_events.append((pid, pname)))
+
+    try:
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+        assert caps_events[-1] == {"images": False, "history": False}
+        assert client._model_config_id == "model_opt"
+        assert client._mode_config_id == "mode_opt"
+        assert client.current_model_id == "claude-sonnet"
+
+        # Switch model via session/set_config_option
+        client.set_model("claude-opus", "Opus")
+        assert wait_until(qapp, lambda: client.current_model_id == "claude-opus")
+
+        # Switch provider persists provider and triggers reconnect
+        assert client.switch_provider("claude-code") is True
+        assert wait_until(qapp, lambda: len(provider_events) == 1 and len(ready_events) >= 3)
+        assert provider_events[0][0] == "claude-code"
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["provider"] == "claude-code"
+    finally:
+        client.shutdown()

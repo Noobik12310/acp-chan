@@ -2,6 +2,16 @@
 
 All notable changes to **Agy-chan** are documented in this file.
 
+## [0.1.0] — 2026-12-18
+
+Multi-agent ACP client architecture and customizable mascot packs.
+
+### Added
+- **Universal ACP Provider Registry (`agy_chan/providers.py`):** built-in presets for Antigravity (`agy acp`), Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex CLI (`@agentclientprotocol/codex-acp`), OpenCode (`opencode acp`), Cursor Agent (`cursor-agent acp`), and DeepSeek Harness (`dsh --profile acp`), plus `custom_agents` support in `config.json`.
+- **Live Agent Switcher:** switch ACP agents from the header menu or mascot right-click menu even when the current agent is disconnected; stores per-provider model/mode preferences under `provider_prefs`.
+- **Capability Detection & `configOptions` Fallback:** reads `agentCapabilities` (`promptCapabilities.image`, `loadSession` / `sessionCapabilities.list`) to disable unsupported buttons (`📷`, `🕘`) cleanly and supports ACP `session/set_config_option`.
+- **Mascot Packs & Dynamic Themes (`agy_chan/mascots.py`, `mascots/`):** switch between `Agy-chan`, `Claude-chan`, `Codex-chan`, and `Cyber-chan` or drop custom 12-PNG / `pack.json` packs into `mascots/` or `~/.config/agy-chan/mascots/`, dynamically re-theming the chat accent and outfit/hair tint.
+
 ## [0.0.2] — 2026-12-17
 
 Customizable Agy-chan persona and inline system prompt editor.

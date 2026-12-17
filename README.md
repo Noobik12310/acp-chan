@@ -1,8 +1,8 @@
 # Agy-chan
 
-A lightweight floating desktop client for **Antigravity CLI** (`agy acp`) with an animated anime mascot, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
+A lightweight floating desktop client for **ACP-compatible AI agents** (`agy`, **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
-![version](https://img.shields.io/badge/version-0.0.2-7c6cff?style=flat-square)
+![version](https://img.shields.io/badge/version-0.1.0-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![pyqt6](https://img.shields.io/badge/UI-PyQt6-41cd52?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Hyprland)-56ccf2?style=flat-square)
@@ -31,7 +31,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 - Originally built "just for myself" on **Linux (Wayland / Hyprland)**.
 - Later ported the exact same way to **Windows 10/11**.
-- Current version is **`0.0.2`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
+- Current version is **`0.1.0`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
 
 ---
 
@@ -67,6 +67,8 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 - **Collapsed corner mascot:** sits in a screen corner, blinks, pulls out her phone, nods off, and falls asleep (with dream bubbles and `Zzz`).
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
+- **Multi-agent ACP support:** switch live between **Antigravity (`agy acp`)**, **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor Agent**, **DeepSeek Harness**, or your own `custom_agents` entries in `config.json`, with automatic capability detection (`images`, `history`, `configOptions`).
+- **Mascot packs & themes (`♡` / right-click):** switch between built-in mascot palettes (`Agy-chan`, `Claude-chan`, `Codex-chan`, `Cyber-chan`) or drop your own 12-PNG pack into [mascots/](mascots/) or `~/.config/agy-chan/mascots/`.
 - **Models, modes & history:** switch models and agent modes right from the header, browse recent sessions, view Markdown responses, tool cards, and interactive permission prompts.
 - **Custom persona (`♡`):** optional warm Agy-chan behavior prompt with an inline ON/OFF toggle and custom system prompt editor saved in `config.json`.
 - **Screen sharing (`📷`):** briefly hides the chat/mascot, captures the active screen as JPEG, and attaches it to your prompt.
@@ -126,11 +128,11 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 ---
 
-## Risks & Limitations (`v0.0.2`)
+## Risks & Limitations (`v0.1.0`)
 
-- **The agent can run commands and edit files.** The client proxies prompts to `agy acp` (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
+- **The agent can run commands and edit files.** The client proxies prompts to your chosen ACP agent (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
 - **Screenshots (`📷`) capture the whole screen.** Clicking the camera button grabs your entire active display and sends a JPEG to the cloud model — don't attach screenshots if passwords, tokens, or private info are visible.
-- **Early alpha `0.0.2`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
+- **Early alpha `0.1.0`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
 - **Windows hotkey reservation.** On Windows 11, `Win + Shift + A` may already be reserved by the OS — when that happens, the app automatically falls back to `Ctrl + Alt + A` (check the tray icon tooltip to see which hotkey is active).
 - **GPL-3.0 license.** Chosen for compatibility with `PyQt6`'s GPLv3 license (see [LICENSE](LICENSE)).
 
@@ -140,13 +142,13 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 | File / Directory | Description |
 | --- | --- |
-| [agy_chan/](agy_chan/) | Core application package (`app`, `acp_client`, `ipc`, `config`, `backends/`, `ui/`) |
+| [agy_chan/](agy_chan/) | Core application package (`app`, `acp_client`, `providers`, `mascots`, `ipc`, `config`, `backends/`, `ui/`) |
 | [agy_chan.py](agy_chan.py) | Thin CLI entrypoint |
 | [agy_chan.pyw](agy_chan.pyw) | Console-less Windows launcher |
 | [install_windows.ps1](install_windows.ps1) | Windows setup helper (PyQt6 check, `.ico`, Start Menu shortcut, optional autostart) |
 | [pyproject.toml](pyproject.toml), [requirements.txt](requirements.txt) | Packaging metadata, dependencies (`PyQt6>=6.5,<7`), pytest & ruff config |
 | [tests/](tests/) | Automated offscreen unit test suite (`pytest`) |
-| [sprites/](sprites/) | Transparent PNG mascot sprites |
+| [sprites/](sprites/), [mascots/](mascots/) | Default PNG mascot sprites and custom mascot packs |
 | [hypr-agy-chan.lua](hypr-agy-chan.lua) | Hyprland Lua window rules, autostart, and hotkey |
 | [agy-chan.desktop](agy-chan.desktop), [assets/icon.png](assets/icon.png) | Linux desktop entry and app icon |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

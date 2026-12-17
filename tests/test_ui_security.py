@@ -250,3 +250,53 @@ def test_chat_persona_panel_toggle_edit_and_default_reset(qapp, tmp_path, monkey
         chat._allow_close = True
         chat.close()
 
+
+def test_chat_capabilities_mascot_selection_and_empty_models_menu(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    sprites = SpriteSet(directory=tmp_path)
+    cfg = {"provider": "agy", "mascot": "agy", "model": "", "mode": "auto", "persona_enabled": True}
+    client = AcpClient(cfg)
+    chat = ChatWindow(client, cfg, sprites)
+    chosen_mascots: list[str] = []
+    chat.mascot_selected.connect(chosen_mascots.append)
+
+    try:
+        # Capability changes update shot_btn and hist_btn cleanly
+        client.capabilities_changed.emit({"images": False, "history": False})
+        qapp.processEvents()
+        assert not chat.shot_btn.isEnabled()
+        assert not chat.hist_btn.isEnabled()
+
+        client.capabilities_changed.emit({"images": True, "history": True})
+        qapp.processEvents()
+        assert chat.shot_btn.isEnabled()
+        assert chat.hist_btn.isEnabled()
+
+        # Selecting a different mascot inside the panel emits mascot_selected on Save
+        chat.show()
+        qapp.processEvents()
+        chat.persona_btn.click()
+        idx = chat._mascot_combo.findData("codex")
+        assert idx >= 0
+        chat._mascot_combo.setCurrentIndex(idx)
+        chat._persona_reset_btn.click()
+        assert "Codex-chan" in chat._persona_edit.toPlainText()
+        chat._persona_save_btn.click()
+        assert chosen_mascots == ["codex"]
+
+        # Dynamic accent theming updates chat stylesheet
+        chat.apply_theme("#38c98a")
+        assert "#38c98a" in chat.styleSheet()
+
+        # Model menu opens even with empty _models so user can switch agents
+        assert chat._models == []
+        called_exec: list[bool] = []
+        monkeypatch.setattr("agy_chan.ui.chat.QMenu.exec", lambda *_a, **_kw: called_exec.append(True) or None)
+        chat._open_model_menu()
+        assert called_exec == [True]
+    finally:
+        chat._allow_close = True
+        chat.close()
+
