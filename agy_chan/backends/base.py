@@ -70,3 +70,12 @@ class PlatformBackend:
             on_done(None, str(e))
             return
         on_done(data, None)
+
+    def show_notification(self, title: str, message: str) -> None:
+        pass
+
+    def on_update_status(self, app: App, result: Any, *, manual: bool = False) -> None:
+        pass
+
+    def on_update_error(self, app: App, message: str, *, manual: bool = False) -> None:
+        pass

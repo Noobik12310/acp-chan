@@ -10,12 +10,13 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 - `agy_chan/providers.py` — ACP agent registry (`agy`, Claude Code, Codex, OpenCode, Cursor, DeepSeek, `custom_agents`).
 - `agy_chan/mascots.py`, `mascots/` — built-in & user mascot pack discovery (`pack.json`, hue-tinted fallback, dynamic accent).
 - `agy_chan/ipc.py` — `InstanceLock` (`QLockFile`), `send_ipc()`, `IpcServer` (`QLocalServer` user-only async control).
+- `agy_chan/updater.py` — `check_for_updates()`, `apply_update()` (fast-forward-only on `main`, `GIT_TERMINAL_PROMPT=0`, `CREATE_NO_WINDOW`), `spawn_relaunch()`, `AutoUpdater`.
 - `agy_chan/app.py` — `App` wiring, `install_crash_guard()` (sys/thread/Qt hooks), CLI `main()` (`--debug`/`--toggle`/`--show`/`--quit`).
 - `agy_chan/backends/` — `base.py` (`PlatformBackend` + `capture_screenshot_async`), `hyprland.py`, `windows.py`, `__init__.py` (`get_backend()`).
 - `agy_chan/ui/` — `sprites.py`, `effects.py`, `mascot.py`, `peek_stage.py`, `widgets.py` (`STYLE`, `MessageView` http/https-only links, `Input`), `chat.py` (`ChatWindow`, throttled streaming, permission guard).
 - `pyproject.toml`, `tests/`, `.github/workflows/ci.yml` — packaging metadata, offscreen `pytest` suite, and `ruff`+`pytest` CI.
 - `hypr-agy-chan.lua` — Hyprland 0.57+ Lua-only config (`hl.window_rule` for `Agy-chan` `10x10` and `Agy-chan Chat` `270x355`, autostart, `SUPER+SHIFT+A`).
-- `install_windows.ps1` — PyQt6 check/install, `agy-chan.ico` build, Start Menu `.lnk` (`pythonw.exe agy_chan.pyw`), optional `-Autostart`.
+- `install_windows.ps1` / `update_windows.ps1` — Windows setup (`PyQt6`, `agy-chan.ico`, Start Menu `.lnk`, `-Autostart`, `-AutoUpdateTask`) and standalone fast-forward updater.
 
 ## Architectural Invariants & Pitfalls
 - **Package vs root script:** `agy_chan/` shadows `agy_chan.py` on import; keep `main()` exported in `agy_chan/__init__.py` so `agy_chan.pyw` stays unbroken.
@@ -25,7 +26,8 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
   - Spawns active provider CLI (`CREATE_NO_WINDOW` on Windows) with npm update-notifier env disabled (`npx` init timeout 60s); `custom_agents` must validate `command` as `list[str]` (never `shell=True`).
   - Lifecycle: `initialize` (`protocolVersion: 1`, parse `agentCapabilities`) → `session/new` → apply saved `provider_prefs` via `session/set_model`/`session/set_mode` or `session/set_config_option` (`configOptions` fallback).
   - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
-- **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
+- **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs. On Windows named pipes (`QWindowsPipeWriter`), never call `send_ipc()` synchronously on the same thread as `IpcServer` in tests (run client in a thread/process while pumping `processEvents()`).
+- **Auto-update (`updater.py`):** only fast-forwards (`--ff-only`) when on `update_branch` (`main`) with a clean working tree; validates ref names against option injection; passes relaunch paths via `sys.argv`; defers restart while `client.running`.
 - **UI security (`ui/widgets.py`, `ui/chat.py`):** keep `MessageView` restricted to `http`/`https` links; never auto-focus "Allow" buttons on permission cards (350 ms click guard).
 - **Persona (`ui/chat.py`, `acp_client.py`):** inline `♡` editor toggles/saves `persona_enabled`/`persona_prompt` in `config.json`; `<agy-chan-persona>` is stripped on `user_message_chunk` replay.
 - **Hyprland 0.57+ backend (`backends/hyprland.py`):**
@@ -38,7 +40,7 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 - **Windows backend (`backends/windows.py`):**
   - Under `pythonw.exe`, `sys.stdout` and `sys.stderr` can be `None` — never assume a console exists.
   - `MascotWindow` (`188x184`) and `ChatWindow` (`270x462` with embedded `PeekStage` + `QSizeGrip`) use `WindowStaysOnTopHint | Tool` + `WA_TranslucentBackground` (`set_input_mask` is a no-op).
-  - Global hotkey via Win32 `RegisterHotKey` (`Win+Shift+A`, fallback `Ctrl+Alt+A`); tray toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; screenshots via `QScreen.grabWindow(0)` to JPEG `QBuffer`.
+  - Global hotkey via Win32 `RegisterHotKey` (`Win+Shift+A`, fallback `Ctrl+Alt+A`); tray toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `Auto-update (main)`, and `Check for updates`; screenshots via `QScreen.grabWindow(0)` to JPEG `QBuffer`.
 - **Idle CPU:** `MascotWindow._timer` and `PeekStage._timer` stop in `hideEvent`.
 
 ## Workflow, Security & Git Rules

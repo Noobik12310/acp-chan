@@ -98,7 +98,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
    cd agy-chan
    powershell -ExecutionPolicy Bypass -File .\install_windows.ps1
    ```
-   The script verifies/installs `PyQt6`, generates an `.ico` in `%LOCALAPPDATA%\agy-chan`, and creates an **Agy-chan** shortcut in the Start Menu. Pass `-Autostart` to also add it to Windows startup.
+   The script verifies/installs `PyQt6`, generates an `.ico` in `%LOCALAPPDATA%\agy-chan`, and creates an **Agy-chan** shortcut in the Start Menu. Pass `-Autostart` to enable Windows startup and `-AutoUpdateTask` to register a Task Scheduler job running `update_windows.ps1`.
 
 3. Launch without a console window:
    ```powershell
@@ -106,7 +106,8 @@ This project is **vibe-coded with AI from start to finish** — from the concept
    ```
    Or launch **Agy-chan** from the Start Menu.
    - **Global hotkey:** `Win + Shift + A` (falls back to `Ctrl + Alt + A`).
-   - **System tray:** left-click toggles chat; right-click gives position reset, pose switch, **Start with Windows** toggle, and Quit.
+   - **System tray:** left-click toggles chat; right-click gives position reset, pose switch, **Start with Windows**, **Auto-update (main)**, **Check for updates**, and Quit.
+   - **Manual/scripted update:** run `powershell -ExecutionPolicy Bypass -File .\update_windows.ps1` (supports `-CheckOnly` and `-Restart`).
 
 ### Linux (Wayland / Hyprland)
 
@@ -145,7 +146,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 | [agy_chan/](agy_chan/) | Core application package (`app`, `acp_client`, `providers`, `mascots`, `ipc`, `config`, `backends/`, `ui/`) |
 | [agy_chan.py](agy_chan.py) | Thin CLI entrypoint |
 | [agy_chan.pyw](agy_chan.pyw) | Console-less Windows launcher |
-| [install_windows.ps1](install_windows.ps1) | Windows setup helper (PyQt6 check, `.ico`, Start Menu shortcut, optional autostart) |
+| [install_windows.ps1](install_windows.ps1), [update_windows.ps1](update_windows.ps1) | Windows setup helper (`PyQt6`, `.ico`, Start Menu shortcut, `-Autostart`, `-AutoUpdateTask`) and standalone git fast-forward updater |
 | [pyproject.toml](pyproject.toml), [requirements.txt](requirements.txt) | Packaging metadata, dependencies (`PyQt6>=6.5,<7`), pytest & ruff config |
 | [tests/](tests/) | Automated offscreen unit test suite (`pytest`) |
 | [sprites/](sprites/), [mascots/](mascots/) | Default PNG mascot sprites and custom mascot packs |

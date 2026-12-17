@@ -4,10 +4,11 @@ from __future__ import annotations
 import base64
 import ctypes
 import ctypes.wintypes
+import logging
 import sys
 import winreg
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QAbstractNativeEventFilter, QBuffer, QIODevice, QPoint, QTimer
 from PyQt6.QtGui import QAction, QRegion
@@ -16,6 +17,8 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 from .. import ROOT_DIR, __version__
 from ..config import log_error
 from .base import PlatformBackend
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..app import App
@@ -172,6 +175,10 @@ class WindowsBackend(PlatformBackend):
         self._tray: QSystemTrayIcon | None = None
         self._tray_toggle_act: QAction | None = None
         self._tray_autostart_act: QAction | None = None
+        self._tray_autoupdate_act: QAction | None = None
+        self._tray_check_update_act: QAction | None = None
+        self._update_ready = False
+        self._app: App | None = None
         self._hotkey: WinHotkeyManager | None = None
 
     def set_input_mask(self, widget: QWidget, region: QRegion) -> None:
@@ -187,6 +194,7 @@ class WindowsBackend(PlatformBackend):
         return (bx, by), (cx, cy)
 
     def setup_app(self, app: App) -> None:
+        self._app = app
         app._mascot_pos, app._chat_pos = self._default_positions(app)
         app.mascot.move(*app._mascot_pos)
         app.chat.move(*app._chat_pos)
@@ -223,6 +231,17 @@ class WindowsBackend(PlatformBackend):
         self._tray_autostart_act.toggled.connect(self._on_autostart_toggled)
         menu.addAction(self._tray_autostart_act)
 
+        branch = str(app.cfg.get("update_branch") or "main")
+        self._tray_autoupdate_act = QAction(f"Auto-update ({branch})", menu)
+        self._tray_autoupdate_act.setCheckable(True)
+        self._tray_autoupdate_act.setChecked(bool(app.cfg.get("auto_update", True)))
+        self._tray_autoupdate_act.toggled.connect(app.set_auto_update)
+        menu.addAction(self._tray_autoupdate_act)
+
+        self._tray_check_update_act = QAction("Check for updates", menu)
+        self._tray_check_update_act.triggered.connect(self._on_update_action_triggered)
+        menu.addAction(self._tray_check_update_act)
+
         menu.addSeparator()
         quit_act = QAction("Quit", menu)
         quit_act.triggered.connect(app.quit)
@@ -241,6 +260,57 @@ class WindowsBackend(PlatformBackend):
                 self._tray_autostart_act.setChecked(_win_autostart_enabled())
             finally:
                 self._tray_autostart_act.blockSignals(prev)
+
+    def _on_update_action_triggered(self) -> None:
+        if self._app is None:
+            return
+        if self._update_ready:
+            if self._tray_check_update_act is not None:
+                self._tray_check_update_act.setEnabled(False)
+                self._tray_check_update_act.setText("Updating...")
+            self._app.install_update()
+            return
+        if self._tray_check_update_act is not None:
+            self._tray_check_update_act.setEnabled(False)
+            self._tray_check_update_act.setText("Checking for updates...")
+        self._app.check_updates(manual=True)
+
+    def show_notification(self, title: str, message: str) -> None:
+        if self._tray is not None:
+            self._tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Information, 4000)
+
+    def on_update_status(self, app: App, result: Any, *, manual: bool = False) -> None:
+        status = getattr(result, "status", "")
+        if self._tray_check_update_act is not None:
+            self._tray_check_update_act.setEnabled(True)
+            if status == "update_available":
+                self._update_ready = True
+                self._tray_check_update_act.setText(f"Install update ({result.behind_count}) & restart")
+            else:
+                self._update_ready = False
+                self._tray_check_update_act.setText("Check for updates")
+
+        if status == "update_available":
+            detail = result.summary or f"{result.behind_count} new commit(s) on {result.target_branch}"
+            self.show_notification("Agy-chan update available", detail)
+        elif status == "up_to_date" and manual:
+            self.show_notification("Agy-chan", "You are already on the latest version.")
+        elif status == "dirty":
+            log.info("Auto-update skipped: local uncommitted changes present")
+            if manual:
+                self.show_notification("Agy-chan update skipped", "Local uncommitted changes present.")
+        elif status in ("wrong_branch", "not_git") and manual:
+            self.show_notification("Agy-chan update skipped", result.summary or status)
+        elif status == "error" and manual:
+            self.on_update_error(app, result.error or "Update check failed.", manual=True)
+
+    def on_update_error(self, app: App, message: str, *, manual: bool = False) -> None:
+        self._update_ready = False
+        if self._tray_check_update_act is not None:
+            self._tray_check_update_act.setEnabled(True)
+            self._tray_check_update_act.setText("Check for updates")
+        if manual and self._tray is not None:
+            self._tray.showMessage("Agy-chan update failed", message, QSystemTrayIcon.MessageIcon.Warning, 5000)
 
     def cleanup_app(self, app: App) -> None:
         if self._hotkey is not None:

@@ -55,6 +55,8 @@ DEFAULT_CONFIG = {
     "persona_prompt": DEFAULT_PERSONA,
     "provider_prefs": {},
     "custom_agents": [],
+    "auto_update": True,
+    "update_branch": "main",
 }
 
 

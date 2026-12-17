@@ -18,6 +18,7 @@ from .providers import is_provider_available, load_providers
 from .ui.chat import ChatWindow
 from .ui.mascot import MascotWindow
 from .ui.sprites import SpriteSet, build_app_icon
+from .updater import AutoUpdater, UpdateCheckResult, spawn_relaunch
 
 log = logging.getLogger(__name__)
 _qt_log = logging.getLogger("agy_chan.qt")
@@ -42,9 +43,11 @@ class App:
         self.mascot.set_switcher_providers(self._agent_menu_items, self._mascot_menu_items)
         self._suppress_mascot_on_hide = False
         self._capturing_screenshot = False
+        self._pending_auto_apply = False
         self._call_reason = ""
         self._mascot_pos: tuple[int, int] | None = None
         self._chat_pos: tuple[int, int] | None = None
+        self.updater = AutoUpdater(self.cfg)
 
         self.mascot.clicked.connect(self.show_chat)
         self.mascot.quit_requested.connect(self.quit)
@@ -64,10 +67,15 @@ class App:
         self.client.permission_request.connect(lambda *_: self._set_call("Need OK!"))
         self.client.turn_finished.connect(self._on_turn_finished)
 
+        self.updater.check_finished.connect(self._on_update_check_finished)
+        self.updater.update_applied.connect(self._on_update_applied)
+        self.updater.update_failed.connect(self._on_update_failed)
+
         self.backend.setup_app(self)
 
         self.mascot.show()
         self.client.connect_async()
+        self.updater.start()
 
         self.ipc = IpcServer(self._on_ipc_command)
 
@@ -91,6 +99,46 @@ class App:
             self.chat.peek_stage.trigger_done()
             if not self.chat.isVisible():
                 self.mascot.trigger_done()
+        if self._pending_auto_apply and not self.client.running:
+            self._pending_auto_apply = False
+            self.updater.apply_async(manual=False)
+
+    def check_updates(self, *, manual: bool = True) -> None:
+        auto = bool(self.cfg.get("auto_update", True)) and not self.client.running
+        self.updater.check_async(manual=manual, auto_apply=auto)
+
+    def install_update(self) -> None:
+        if self.client.running:
+            self.backend.show_notification("Agy-chan update", "Finish current task before updating.")
+            return
+        self.updater.apply_async(manual=True)
+
+    def set_auto_update(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        self.cfg["auto_update"] = enabled
+        update_config({"auto_update": enabled})
+        self.updater.set_enabled(enabled)
+
+    def _on_update_check_finished(self, result: UpdateCheckResult, manual: bool) -> None:
+        if not manual and result.status == "update_available" and self.cfg.get("auto_update", True):
+            if self.client.running:
+                self._pending_auto_apply = True
+            else:
+                self.updater.apply_async(manual=False)
+                return
+        self.backend.on_update_status(self, result, manual=manual)
+
+    def _on_update_applied(self, msg: str) -> None:
+        log.info("Update applied: %s; restarting", msg)
+        self.backend.show_notification("Agy-chan updated", f"{msg}. Restarting...")
+        if spawn_relaunch():
+            QTimer.singleShot(250, self.quit)
+        else:
+            self.backend.on_update_error(self, "Updated, please restart Agy-chan manually.", manual=True)
+
+    def _on_update_failed(self, err: str, manual: bool) -> None:
+        log.warning("Update failed: %s", err)
+        self.backend.on_update_error(self, err, manual=manual)
 
     def _on_chat_about_to_hide(self) -> None:
         if self._suppress_mascot_on_hide:
@@ -148,6 +196,7 @@ class App:
     def quit(self) -> None:
         log.info("Shutting down %s cleanly", APP_ID)
         self._suppress_mascot_on_hide = True
+        self.updater.stop()
         self.ipc.close()
         self.backend.cleanup_app(self)
         self.client.shutdown()

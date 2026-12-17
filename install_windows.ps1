@@ -1,5 +1,6 @@
 ﻿param(
-    [switch]$Autostart
+    [switch]$Autostart,
+    [switch]$AutoUpdateTask
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,7 +18,7 @@ if (-not (Test-Path $PythonW)) {
     $PythonW = $PythonExe
 }
 
-Write-Host "[1/4] Checking PyQt6..."
+Write-Host "[1/5] Checking PyQt6..."
 & $PythonExe -c "import PyQt6.QtWidgets, PyQt6.QtNetwork" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing PyQt6..."
@@ -28,7 +29,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "PyQt6 OK"
 
-Write-Host "[2/4] Checking Antigravity CLI (agy)..."
+Write-Host "[2/5] Checking Antigravity CLI (agy)..."
 $AgyLocal = Join-Path $env:LOCALAPPDATA "agy\bin\agy.exe"
 $AgyCmd = Get-Command agy -ErrorAction SilentlyContinue
 if (-not $AgyCmd -and -not (Test-Path $AgyLocal)) {
@@ -39,7 +40,7 @@ if (-not $AgyCmd -and -not (Test-Path $AgyLocal)) {
     Write-Host "Found agy: $AgyPath"
 }
 
-Write-Host "[3/4] Generating icon and Start Menu shortcut..."
+Write-Host "[3/5] Generating icon and Start Menu shortcut..."
 $AppDataLocal = Join-Path $env:LOCALAPPDATA "agy-chan"
 New-Item -ItemType Directory -Force -Path $AppDataLocal | Out-Null
 $IcoPath = Join-Path $AppDataLocal "agy-chan.ico"
@@ -85,7 +86,7 @@ if (Test-Path $IcoPath) {
 $Shortcut.Save()
 Write-Host "Shortcut created: $ShortcutPath"
 
-Write-Host "[4/4] Autostart configuration..."
+Write-Host "[4/5] Autostart configuration..."
 if ($Autostart) {
     $RunPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
     if (-not (Test-Path $RunPath)) {
@@ -95,6 +96,21 @@ if ($Autostart) {
     Write-Host "Autostart enabled in HKCU Run."
 } else {
     Write-Host "Autostart skipped (pass -Autostart to enable, or toggle it in the tray menu)."
+}
+
+Write-Host "[5/5] Scheduled auto-update task..."
+$UpdateScript = Join-Path $RepoDir "update_windows.ps1"
+if ($AutoUpdateTask -and (Test-Path $UpdateScript)) {
+    $TaskName = "Agy-chan AutoUpdate"
+    $TaskCmd = "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$UpdateScript`""
+    $Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$UpdateScript`"" -WorkingDirectory $RepoDir
+    $TriggerLogon = New-ScheduledTaskTrigger -AtLogOn
+    $TriggerDaily = New-ScheduledTaskTrigger -Daily -At 12:00PM
+    $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($TriggerLogon, $TriggerDaily) -Settings $Settings -Force | Out-Null
+    Write-Host "Scheduled task '$TaskName' registered (command: $TaskCmd)."
+} else {
+    Write-Host "Scheduled task skipped (built-in auto-update runs inside Agy-chan; pass -AutoUpdateTask to also register a Windows Task Scheduler job)."
 }
 
 Write-Host "Done! Launch Agy-chan from Start Menu or run: `"$PythonW`" `"$PywScript`""

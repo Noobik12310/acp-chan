@@ -11,6 +11,7 @@ Multi-agent ACP client architecture and customizable mascot packs.
 - **Live Agent Switcher:** switch ACP agents from the header menu or mascot right-click menu even when the current agent is disconnected; stores per-provider model/mode preferences under `provider_prefs`.
 - **Capability Detection & `configOptions` Fallback:** reads `agentCapabilities` (`promptCapabilities.image`, `loadSession` / `sessionCapabilities.list`) to disable unsupported buttons (`📷`, `🕘`) cleanly and supports ACP `session/set_config_option`.
 - **Mascot Packs & Dynamic Themes (`agy_chan/mascots.py`, `mascots/`):** switch between `Agy-chan`, `Claude-chan`, `Codex-chan`, and `Cyber-chan` or drop custom 12-PNG / `pack.json` packs into `mascots/` or `~/.config/agy-chan/mascots/`, dynamically re-theming the chat accent and outfit/hair tint.
+- **Built-in Auto-Update & Windows Updater (`agy_chan/updater.py`, `update_windows.ps1`):** safe git fast-forward updater tracking `origin/main` with periodic background checks, automatic `requirements.txt` sync, deferred restart when an agent turn is active, Windows tray controls (**Auto-update (main)**, **Check for updates**), and optional `-AutoUpdateTask` scheduling in `install_windows.ps1`.
 
 ## [0.0.2] — 2026-12-17
 
