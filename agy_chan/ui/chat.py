@@ -7,6 +7,7 @@ from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -21,9 +22,11 @@ from PyQt6.QtWidgets import (
 from .. import IS_WINDOWS
 from ..acp_client import AcpClient
 from ..config import DEFAULT_PERSONA
+from ..mascots import MascotPack, discover_mascots, get_mascot_pack
+from ..providers import is_provider_available, load_providers
 from .peek_stage import PeekStage
 from .sprites import SpriteSet
-from .widgets import STYLE, ChatScrollArea, Input, MessageView
+from .widgets import STYLE, ChatScrollArea, Input, MessageView, build_style
 
 
 class _HeaderBar(QWidget):
@@ -50,6 +53,8 @@ class ChatWindow(QWidget):
     visibility_changed = pyqtSignal(bool)
     permission_answered = pyqtSignal()
     call_acknowledged = pyqtSignal()
+    agent_selected = pyqtSignal(str)
+    mascot_selected = pyqtSignal(str)
 
     PERMISSION_CLICK_GUARD_MS = 350
     STREAM_RENDER_INTERVAL_MS = 40
@@ -71,10 +76,13 @@ class ChatWindow(QWidget):
         self._cards: list[tuple[QFrame, MessageView | None]] = []
         self._pending_permissions: list[Callable[[], None]] = []
         self._models: list[dict] = []
-        self._cur_model = cfg.get("model", "")
+        self._cur_model = client.current_model_id
         self._modes: list[dict] = []
-        self._cur_mode = cfg.get("mode", "auto")
-        self._status_override = "connecting…"
+        self._cur_mode = client.current_mode_id
+        self._supports_images = True
+        self._supports_history = True
+        self._mascot_packs: list[MascotPack] = []
+        self._status_override = f"{client.active_provider().name}…"
 
         self.setObjectName("chat")
         self.setWindowTitle("Agy-chan Chat")
@@ -148,17 +156,24 @@ class ChatWindow(QWidget):
             hl.addWidget(b)
         card_layout.addWidget(header)
 
-        # inline collapsible persona editor
+        # inline collapsible mascot + persona editor
         self._persona_panel = QFrame(objectName="personapanel")
         self._persona_panel.setVisible(False)
         pl = QVBoxLayout(self._persona_panel)
         pl.setContentsMargins(8, 6, 8, 7)
         pl.setSpacing(5)
+        pmascot_row = QHBoxLayout()
+        pmascot_row.setSpacing(6)
+        pmascot_row.addWidget(QLabel("Mascot:"))
+        self._mascot_combo = QComboBox()
+        pmascot_row.addWidget(self._mascot_combo, 1)
+        pl.addLayout(pmascot_row)
+
         ptop = QHBoxLayout()
         ptop.setSpacing(6)
         self._persona_chk = QCheckBox("Persona")
         self._persona_reset_btn = QPushButton("Default")
-        self._persona_reset_btn.clicked.connect(lambda: self._persona_edit.setPlainText(DEFAULT_PERSONA))
+        self._persona_reset_btn.clicked.connect(self._reset_persona_default)
         ptop.addWidget(self._persona_chk)
         ptop.addStretch(1)
         ptop.addWidget(self._persona_reset_btn)
@@ -226,6 +241,8 @@ class ChatWindow(QWidget):
             self.peek_stage.poked.connect(self.call_acknowledged.emit)
 
         client.ready.connect(self._on_ready)
+        client.provider_changed.connect(self._on_provider_changed)
+        client.capabilities_changed.connect(self._on_capabilities_changed)
         client.stream_delta.connect(self._on_stream_delta)
         client.stream_end.connect(self._on_stream_end)
         client.user_replay.connect(lambda t: self.add_message("user", t))
@@ -240,7 +257,7 @@ class ChatWindow(QWidget):
         client.permissions_cleared.connect(self._on_permissions_cleared)
 
         self._sync_persona_ui()
-        self.add_message("info", "Connecting to Antigravity…")
+        self.add_message("info", f"Connecting to {client.active_provider().name}…")
 
     # --- messages ---
     def _viewport_w(self) -> int:
@@ -326,6 +343,39 @@ class ChatWindow(QWidget):
         self._refresh_model_btn()
         if first_connect:
             self.add_message("info", "Ready. Ask anything or give a task. 📷 — share screen.")
+
+    def _on_provider_changed(self, _pid: str, pname: str) -> None:
+        self._models = []
+        self._modes = []
+        self._cur_model = self.client.current_model_id
+        self._cur_mode = self.client.current_mode_id
+        self._status_override = f"{pname}…"
+        self.mode_btn.setText(self._mode_display(self._cur_mode))
+        self._refresh_model_btn()
+        self._clear_messages()
+        self.add_message("info", f"Switching agent to {pname}…")
+
+    def _on_capabilities_changed(self, caps: dict) -> None:
+        self._supports_images = bool(caps.get("images", True))
+        self._supports_history = bool(caps.get("history", True))
+        if not self._supports_images:
+            self.shot_btn.setChecked(False)
+        self.shot_btn.setEnabled(self._supports_images)
+        self.shot_btn.setToolTip(
+            "Attach screen screenshot"
+            if self._supports_images
+            else "Screenshots not supported by active agent"
+        )
+        self.hist_btn.setEnabled(self._supports_history and not self.client.running)
+        self.hist_btn.setToolTip(
+            "Chat history"
+            if self._supports_history
+            else "History not supported by active agent"
+        )
+
+    def apply_theme(self, accent: str) -> None:
+        self.setStyleSheet(build_style(accent))
+        self._sync_persona_ui()
 
     def _on_stream_delta(self, chunk: str) -> None:
         first_chunk = self._stream_lbl is None
@@ -476,16 +526,33 @@ class ChatWindow(QWidget):
         return mode_id or "auto"
 
     def _open_model_menu(self) -> None:
-        if self.client.running or not self._models:
+        if self.client.running:
             return
         m = QMenu(self)
-        for item in self._models:
-            mid = item.get("modelId", "")
-            name = item.get("name") or mid
-            mark = "✓ " if mid == self._cur_model else "   "
-            act = QAction(f"{mark}{name}", m)
-            act.triggered.connect(lambda _=False, i=mid, n=name: self.client.set_model(i, n))
-            m.addAction(act)
+        agent_menu = m.addMenu("Switch agent")
+        providers = load_providers(self.cfg.get("custom_agents"))
+        for p in providers:
+            is_cur = p.id == self.client.provider_id
+            avail = is_provider_available(p)
+            mark = "✓ " if is_cur else ("● " if avail else "○ ")
+            act = QAction(f"{mark}{p.name}", agent_menu)
+            act.setToolTip(p.hint)
+            act.triggered.connect(lambda _=False, pid=p.id: self.agent_selected.emit(pid))
+            agent_menu.addAction(act)
+
+        m.addSeparator()
+        if self._models:
+            for item in self._models:
+                mid = item.get("modelId", "")
+                name = item.get("name") or mid
+                mark = "✓ " if mid == self._cur_model else "   "
+                act = QAction(f"{mark}{name}", m)
+                act.triggered.connect(lambda _=False, i=mid, n=name: self.client.set_model(i, n))
+                m.addAction(act)
+        else:
+            empty = QAction("No models reported", m)
+            empty.setEnabled(False)
+            m.addAction(empty)
         m.exec(self.model_btn.mapToGlobal(QPoint(0, self.model_btn.height() + 4)))
 
     def _open_mode_menu(self) -> None:
@@ -503,7 +570,29 @@ class ChatWindow(QWidget):
             m.addAction(act)
         m.exec(self.mode_btn.mapToGlobal(QPoint(0, self.mode_btn.height() + 4)))
 
+    def _refresh_mascot_combo(self) -> None:
+        self._mascot_packs = discover_mascots()
+        cur_mascot = str(self.cfg.get("mascot") or "agy")
+        self._mascot_combo.blockSignals(True)
+        try:
+            self._mascot_combo.clear()
+            selected_idx = 0
+            for idx, pack in enumerate(self._mascot_packs):
+                self._mascot_combo.addItem(pack.name, pack.id)
+                if pack.id == cur_mascot:
+                    selected_idx = idx
+            if self._mascot_combo.count() > 0:
+                self._mascot_combo.setCurrentIndex(selected_idx)
+        finally:
+            self._mascot_combo.blockSignals(False)
+
+    def _reset_persona_default(self) -> None:
+        mid = str(self._mascot_combo.currentData() or self.cfg.get("mascot") or "agy")
+        pack = get_mascot_pack(mid, self._mascot_packs or None)
+        self._persona_edit.setPlainText(pack.default_persona or DEFAULT_PERSONA)
+
     def _sync_persona_ui(self) -> None:
+        self._refresh_mascot_combo()
         enabled = bool(self.cfg.get("persona_enabled", True))
         prompt = str(self.cfg.get("persona_prompt", DEFAULT_PERSONA))
         active = enabled and bool(prompt.strip())
@@ -512,7 +601,7 @@ class ChatWindow(QWidget):
         if style is not None:
             style.unpolish(self.persona_btn)
             style.polish(self.persona_btn)
-        self.persona_btn.setToolTip("Persona: ON — click to edit" if active else "Persona: OFF — click to edit")
+        self.persona_btn.setToolTip("Mascot & Persona (ON)" if active else "Mascot & Persona (OFF)")
         self._persona_chk.setChecked(enabled)
         self._persona_edit.setPlainText(prompt)
 
@@ -525,24 +614,28 @@ class ChatWindow(QWidget):
         self._persona_edit.setFocus()
 
     def _save_persona(self) -> None:
+        chosen_mascot = str(self._mascot_combo.currentData() or self.cfg.get("mascot") or "agy")
+        prev_mascot = str(self.cfg.get("mascot") or "agy")
         enabled = self._persona_chk.isChecked()
         prompt = self._persona_edit.toPlainText().strip()
         self.client.set_persona(enabled, prompt)
+        if chosen_mascot != prev_mascot:
+            self.mascot_selected.emit(chosen_mascot)
         self._sync_persona_ui()
         self._persona_panel.setVisible(False)
         self.add_message("info", "Persona: ON" if (enabled and prompt) else "Persona: OFF")
 
     def _request_history(self) -> None:
-        if self.client.running:
+        if self.client.running or not self._supports_history:
             return
         self.hist_btn.setEnabled(False)
         self.client.list_sessions()
 
     def _on_history_failed(self) -> None:
-        self.hist_btn.setEnabled(not self.client.running)
+        self.hist_btn.setEnabled(self._supports_history and not self.client.running)
 
     def _show_history_menu(self, sessions: list) -> None:
-        self.hist_btn.setEnabled(not self.client.running)
+        self.hist_btn.setEnabled(self._supports_history and not self.client.running)
         m = QMenu(self)
         if not sessions:
             empty = QAction("History is empty", m)
@@ -609,7 +702,8 @@ class ChatWindow(QWidget):
         self._refresh_model_btn()
         self.model_btn.setEnabled(not busy)
         self.mode_btn.setEnabled(not busy)
-        self.hist_btn.setEnabled(not busy)
+        self.hist_btn.setEnabled(self._supports_history and not busy)
+        self.shot_btn.setEnabled(self._supports_images and not busy)
         self.new_btn.setEnabled(not busy)
         self.send_btn.setText("■" if busy else "➤")
         self.send_btn.setToolTip("Stop" if busy else "Send")

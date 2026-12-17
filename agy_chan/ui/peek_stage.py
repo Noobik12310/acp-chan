@@ -71,6 +71,11 @@ class PeekStage(QWidget):
         if self.isVisible():
             self.update()
 
+    def refresh_sprites(self) -> None:
+        self._last_mask_key = None
+        self._update_mask()
+        self._repaint()
+
     def _update_mask(self) -> None:
         if IS_WINDOWS:
             return

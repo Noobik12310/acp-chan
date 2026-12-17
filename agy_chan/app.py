@@ -11,8 +11,10 @@ from PyQt6.QtWidgets import QApplication
 from . import APP_ID, IS_WINDOWS, __version__
 from .acp_client import AcpClient
 from .backends import get_backend
-from .config import ensure_logging, load_config, setup_logging
+from .config import ensure_logging, load_config, setup_logging, update_config
 from .ipc import InstanceLock, IpcServer, send_ipc
+from .mascots import discover_mascots, get_mascot_pack
+from .providers import is_provider_available, load_providers
 from .ui.chat import ChatWindow
 from .ui.mascot import MascotWindow
 from .ui.sprites import SpriteSet, build_app_icon
@@ -29,10 +31,15 @@ class App:
         self.cfg = load_config()
         self.backend = get_backend()
         log.info("Platform backend selected: %s", type(self.backend).__name__)
-        self.sprites = SpriteSet()
+        pack = get_mascot_pack(str(self.cfg.get("mascot") or "agy"))
+        self.cfg["mascot"] = pack.id
+        self.sprites = SpriteSet(pack.directory, hue_shift=pack.hue_shift)
         self.client = AcpClient(self.cfg)
         self.chat = ChatWindow(self.client, self.cfg, self.sprites)
+        self.chat.apply_theme(pack.accent)
         self.mascot = MascotWindow(self.sprites)
+        self.mascot.refresh_sprites(pack.name)
+        self.mascot.set_switcher_providers(self._agent_menu_items, self._mascot_menu_items)
         self._suppress_mascot_on_hide = False
         self._capturing_screenshot = False
         self._call_reason = ""
@@ -42,12 +49,16 @@ class App:
         self.mascot.clicked.connect(self.show_chat)
         self.mascot.quit_requested.connect(self.quit)
         self.mascot.reset_position_requested.connect(self.reset_position)
+        self.mascot.agent_selected.connect(self.switch_agent)
+        self.mascot.mascot_selected.connect(self.switch_mascot)
         self.chat.about_to_hide.connect(self._on_chat_about_to_hide)
         self.chat.visibility_changed.connect(self._on_chat_visibility)
         self.chat.screenshot_send_requested.connect(self.take_screenshot_then_send)
         self.chat.reset_position_requested.connect(self.reset_position)
         self.chat.permission_answered.connect(self._clear_call)
         self.chat.call_acknowledged.connect(self._clear_call)
+        self.chat.agent_selected.connect(self.switch_agent)
+        self.chat.mascot_selected.connect(self.switch_mascot)
 
         self.client.busy.connect(self._on_busy)
         self.client.permission_request.connect(lambda *_: self._set_call("Need OK!"))
@@ -97,6 +108,35 @@ class App:
 
     def reset_position(self) -> None:
         self.backend.reset_positions(self)
+
+    def _agent_menu_items(self) -> list[tuple[str, str, bool]]:
+        cur = self.client.provider_id
+        items: list[tuple[str, str, bool]] = []
+        for p in load_providers(self.cfg.get("custom_agents")):
+            dot = "" if p.id == cur else ("● " if is_provider_available(p) else "○ ")
+            items.append((p.id, f"{dot}{p.name}", p.id == cur))
+        return items
+
+    def _mascot_menu_items(self) -> list[tuple[str, str, bool]]:
+        cur = str(self.cfg.get("mascot") or "agy")
+        return [(p.id, p.name, p.id == cur) for p in discover_mascots()]
+
+    def switch_mascot(self, mascot_id: str) -> None:
+        pack = get_mascot_pack(mascot_id)
+        self.cfg["mascot"] = pack.id
+        update_config({"mascot": pack.id})
+        self.sprites.reload(pack.directory, hue_shift=pack.hue_shift)
+        self.mascot.refresh_sprites(pack.name)
+        self.chat.peek_stage.refresh_sprites()
+        self.chat.apply_theme(pack.accent)
+        icon = build_app_icon(self.sprites)
+        if not icon.isNull():
+            self.qapp.setWindowIcon(icon)
+        self.chat.add_message("info", f"Mascot: {pack.name}")
+        log.info("Switched mascot pack to %s", pack.id)
+
+    def switch_agent(self, provider_id: str) -> None:
+        self.client.switch_provider(provider_id)
 
     def show_chat(self) -> None:
         self.backend.prepare_show_chat(self)

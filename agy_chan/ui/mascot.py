@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import random
 import time
+from typing import Callable
 
 from PyQt6.QtCore import QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QPainter, QRegion
@@ -72,6 +73,8 @@ class MascotWindow(QWidget):
     clicked = pyqtSignal()
     quit_requested = pyqtSignal()
     reset_position_requested = pyqtSignal()
+    agent_selected = pyqtSignal(str)
+    mascot_selected = pyqtSignal(str)
 
     ANCHOR_SIZE = 10
     CANVAS_W = 188
@@ -129,6 +132,8 @@ class MascotWindow(QWidget):
         self._win_dragging = False
 
         self.canvas: MascotCanvas | None = None if IS_WINDOWS else MascotCanvas(self)
+        self._get_agents: Callable[[], list[tuple[str, str, bool]]] | None = None
+        self._get_mascots: Callable[[], list[tuple[str, str, bool]]] | None = None
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -462,11 +467,48 @@ class MascotWindow(QWidget):
         if not self._allow_close:
             e.ignore()
 
+    def set_switcher_providers(
+        self,
+        get_agents: Callable[[], list[tuple[str, str, bool]]] | None,
+        get_mascots: Callable[[], list[tuple[str, str, bool]]] | None,
+    ) -> None:
+        self._get_agents = get_agents
+        self._get_mascots = get_mascots
+
+    def refresh_sprites(self, name: str = "Agy-chan") -> None:
+        tip = f"{name} — click to open chat"
+        self.setToolTip(tip)
+        if self.canvas is not None:
+            self.canvas.setToolTip(tip)
+        self._last_mask_key = None
+        self._update_mask()
+        self._repaint()
+
     def _open_context_menu(self, global_pos: QPoint, parent: QWidget | None = None) -> None:
         m = QMenu(parent or self)
         open_act = QAction("Open chat", m)
         open_act.triggered.connect(self.clicked.emit)
         m.addAction(open_act)
+
+        if self._get_agents is not None:
+            agents = self._get_agents()
+            if agents:
+                sub = m.addMenu("Switch agent")
+                for aid, label, is_cur in agents:
+                    mark = "✓ " if is_cur else "   "
+                    act = QAction(f"{mark}{label}", sub)
+                    act.triggered.connect(lambda _=False, pid=aid: self.agent_selected.emit(pid))
+                    sub.addAction(act)
+
+        if self._get_mascots is not None:
+            mascots = self._get_mascots()
+            if mascots:
+                sub = m.addMenu("Switch mascot")
+                for mid, label, is_cur in mascots:
+                    mark = "✓ " if is_cur else "   "
+                    act = QAction(f"{mark}{label}", sub)
+                    act.triggered.connect(lambda _=False, m_id=mid: self.mascot_selected.emit(m_id))
+                    sub.addAction(act)
 
         pose_act = QAction("Switch pose", m)
         pose_act.triggered.connect(self._cycle_pose)

@@ -5,7 +5,7 @@ from .chat import ChatWindow
 from .mascot import MascotCanvas, MascotWindow
 from .peek_stage import PeekStage
 from .sprites import SpriteSet, build_app_icon, build_sprite_region
-from .widgets import ACCENT, STYLE, ChatScrollArea, Input, MessageView, is_safe_external_url
+from .widgets import ACCENT, STYLE, ChatScrollArea, Input, MessageView, build_style, is_safe_external_url
 
 __all__ = [
     "ACCENT",
@@ -20,5 +20,6 @@ __all__ = [
     "SpriteSet",
     "build_app_icon",
     "build_sprite_region",
+    "build_style",
     "is_safe_external_url",
 ]

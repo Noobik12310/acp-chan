@@ -5,7 +5,7 @@ import logging
 import math
 
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QTextOption
+from PyQt6.QtGui import QColor, QDesktopServices, QTextOption
 from PyQt6.QtWidgets import QFrame, QPlainTextEdit, QScrollArea, QSizePolicy, QTextBrowser, QTextEdit
 
 log = logging.getLogger(__name__)
@@ -19,7 +19,17 @@ def is_safe_external_url(url: QUrl) -> bool:
 
 
 ACCENT = "#7c6cff"
-STYLE = f"""
+
+
+def build_style(accent: str = ACCENT) -> str:
+    """Build chat stylesheet themed around the active mascot accent color."""
+    base = QColor(accent)
+    if not base.isValid():
+        base = QColor(ACCENT)
+    acc = base.name()
+    acc_dark = base.darker(118).name()
+    acc_light = base.lighter(114).name()
+    return f"""
 QWidget#chat {{ background: transparent; }}
 QFrame#chatcard {{ background: #16171f; border: 1px solid #323446; border-radius: 14px; }}
 QWidget#header {{ background: #1e202b; border-top-left-radius: 13px; border-top-right-radius: 13px; border-bottom: 1px solid #2b2d3c; }}
@@ -33,10 +43,12 @@ QPushButton#personabtn[active="true"] {{ background: #3b2748; color: #f29bd4; bo
 QPushButton#personabtn[active="true"]:hover {{ background: #4c315d; color: #ffffff; }}
 QFrame#personapanel {{ background: #1b1d28; border-bottom: 1px solid #2b2d3c; }}
 QFrame#personapanel QCheckBox {{ color: #e8eaf2; font-size: 11px; spacing: 6px; }}
+QFrame#personapanel QComboBox {{ background: #252736; color: #eef0f8; border: 1px solid #35384b; border-radius: 6px; padding: 2px 6px; font-size: 11px; }}
+QFrame#personapanel QComboBox QAbstractItemView {{ background: #20222d; color: #e8eaf2; selection-background-color: {acc}; }}
 QFrame#personapanel QPushButton {{ padding: 3px 8px; font-size: 11px; }}
 QScrollArea, QWidget#messages {{ background: #16171f; border: none; }}
-QTextBrowser {{ padding: 0px; border: none; selection-background-color: {ACCENT}; }}
-QTextBrowser[kind="user"] {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #6758f5, stop:1 #7b6cff); color: white; border-radius: 11px; font-size: 12px; }}
+QTextBrowser {{ padding: 0px; border: none; selection-background-color: {acc}; }}
+QTextBrowser[kind="user"] {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {acc_dark}, stop:1 {acc}); color: white; border-radius: 11px; font-size: 12px; }}
 QTextBrowser[kind="assistant"] {{ background: #222430; color: #e8eaf2; border-radius: 11px; border: 1px solid #2d3040; font-size: 12px; }}
 QTextBrowser[kind="tool"] {{ background: #101218; color: #9fe3a8; border: 1px solid #292c38; border-radius: 7px; font-family: "Cascadia Code", "Consolas", monospace; font-size: 11px; }}
 QTextBrowser[kind="error"] {{ background: #3a1d26; color: #ffb4c2; border-radius: 9px; font-size: 12px; }}
@@ -45,23 +57,26 @@ QFrame#card {{ background: #262038; border: 1px solid #53447a; border-radius: 10
 QFrame#card QLabel {{ color: #ececf5; font-size: 12px; }}
 QWidget#inputbar {{ background: #1e202b; border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; border-top: 1px solid #2b2d3c; }}
 QPlainTextEdit {{ background: #252736; color: #eef0f8; border: 1px solid #35384b; border-radius: 9px;
-                  padding: 4px 7px; font-size: 12px; selection-background-color: {ACCENT}; }}
+                  padding: 4px 7px; font-size: 12px; selection-background-color: {acc}; }}
 QPlainTextEdit:focus {{ border-color: #69c7ff; }}
 QPushButton {{ background: #2b2d3c; color: #e6e8f2; border: none; border-radius: 7px; padding: 0px; font-size: 12px; }}
 QPushButton:hover {{ background: #383b4e; }}
 QPushButton:disabled {{ color: #66697a; }}
-QPushButton#send {{ background: {ACCENT}; color: white; font-weight: 600; }}
-QPushButton#send:hover {{ background: #8e80ff; }}
+QPushButton#send {{ background: {acc}; color: white; font-weight: 600; }}
+QPushButton#send:hover {{ background: {acc_light}; }}
 QPushButton#danger {{ background: #4a2a35; }}
 QPushButton:checked {{ background: #5a9cf5; color: white; }}
 QFrame#card QPushButton {{ padding: 4px 10px; }}
 QMenu {{ background: #20222d; color: #e8eaf2; border: 1px solid #36394c; padding: 4px; }}
 QMenu::item {{ padding: 5px 12px; border-radius: 5px; }}
-QMenu::item:selected {{ background: {ACCENT}; color: white; }}
+QMenu::item:selected {{ background: {acc}; color: white; }}
 QScrollBar:vertical {{ background: transparent; width: 7px; }}
 QScrollBar::handle:vertical {{ background: #3a3d4e; border-radius: 3px; min-height: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 """
+
+
+STYLE = build_style(ACCENT)
 
 
 class MessageView(QTextBrowser):
