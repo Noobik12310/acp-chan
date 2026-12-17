@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agy-chan"
-version = "0.0.2"
-description = "Lightweight floating desktop client for Antigravity CLI (agy acp) with an animated mascot"
+version = "0.1.0"
+description = "Universal floating desktop ACP client with customizable anime mascots"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"

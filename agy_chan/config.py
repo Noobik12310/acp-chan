@@ -45,12 +45,16 @@ DEFAULT_PERSONA = (
 )
 
 DEFAULT_CONFIG = {
+    "provider": "agy",
+    "mascot": "agy",
     "model": "gemini-4-hydrogen-medium",
     "mode": "auto",
     "cwd": str(Path.home()),
     "hotkey": "win+shift+a",
     "persona_enabled": True,
     "persona_prompt": DEFAULT_PERSONA,
+    "provider_prefs": {},
+    "custom_agents": [],
 }
 
 
