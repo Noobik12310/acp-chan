@@ -4,9 +4,30 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QIcon, QImage, QPainter, QPixmap, QRegion
+from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QRegion
 
 from ..config import ASSETS_DIR, SPRITES_DIR
+
+
+def _shift_outfit_hue(im: QImage, deg: int) -> QImage:
+    """Shift HSL hue of non-skin colored pixels (hair/hoodie/accents) while preserving skin & neutrals."""
+    shift = deg % 360
+    if shift == 0:
+        return im
+    out = im.convertToFormat(QImage.Format.Format_RGBA8888)
+    w, h = out.width(), out.height()
+    for y in range(h):
+        for x in range(w):
+            c = out.pixelColor(x, y)
+            if c.alpha() < 20:
+                continue
+            hue, sat, light, alpha = c.getHsl()
+            if hue < 0 or sat < 35:
+                continue
+            if 120 <= hue <= 345:
+                tinted = QColor.fromHsl((hue + shift) % 360, sat, light, alpha)
+                out.setPixelColor(x, y, tinted)
+    return out
 
 
 def build_sprite_region(
@@ -53,12 +74,33 @@ class SpriteSet:
         "peek_think", "peek_call", "peek_happy_wave",
     )
 
-    def __init__(self, directory: Path = SPRITES_DIR):
+    def __init__(self, directory: Path = SPRITES_DIR, *, hue_shift: int = 0):
+        self.directory = directory
+        self.hue_shift = hue_shift
         self.pix: dict[str, QPixmap] = {}
         self._regions: dict[tuple[str, float], QRegion] = {}
+        self.reload(directory, hue_shift=hue_shift)
+
+    def reload(self, directory: Path = SPRITES_DIR, *, hue_shift: int = 0) -> None:
+        self.directory = directory
+        self.hue_shift = hue_shift
+        self.pix.clear()
+        self._regions.clear()
+
+        source_dir = directory
+        if source_dir != SPRITES_DIR and not any((source_dir / f"{name}.png").is_file() for name in self.NAMES):
+            source_dir = SPRITES_DIR
+
+        apply_tint = hue_shift % 360 != 0
         for name in self.NAMES:
-            p = directory / f"{name}.png"
-            if p.exists():
+            p = source_dir / f"{name}.png"
+            if not p.is_file():
+                continue
+            if apply_tint:
+                im = QImage(str(p))
+                if not im.isNull():
+                    self.pix[name] = QPixmap.fromImage(_shift_outfit_hue(im, hue_shift))
+            else:
                 pm = QPixmap(str(p))
                 if not pm.isNull():
                     self.pix[name] = pm
