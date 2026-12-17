@@ -2,7 +2,7 @@
 
 All notable changes to **Agy-chan** are documented in this file.
 
-## [0.1.0] — 2026-12-18
+## [0.0.3] — 2026-12-18
 
 Multi-agent ACP client architecture and customizable mascot packs.
 

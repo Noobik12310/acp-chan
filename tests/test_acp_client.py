@@ -7,7 +7,13 @@ import textwrap
 from pathlib import Path
 
 from agy_chan import config
-from agy_chan.acp_client import MAX_PERSONA_CHARS, AcpClient, apply_persona_prefix, strip_persona_prefix
+from agy_chan.acp_client import (
+    MAX_PERSONA_CHARS,
+    AcpClient,
+    _parse_capabilities,
+    apply_persona_prefix,
+    strip_persona_prefix,
+)
 from tests.conftest import wait_until
 
 FAKE_ACP_SCRIPT = textwrap.dedent(
@@ -418,3 +424,14 @@ def test_acp_capabilities_config_options_and_provider_switch(qapp, tmp_path: Pat
         assert saved["provider"] == "claude-code"
     finally:
         client.shutdown()
+
+
+def test_parse_capabilities_treats_empty_session_list_dict_as_supported():
+    assert _parse_capabilities({"sessionCapabilities": {"list": {}}}) == {
+        "images": True,
+        "history": True,
+    }
+    assert _parse_capabilities({"loadSession": False, "promptCapabilities": {"image": False}}) == {
+        "images": False,
+        "history": False,
+    }

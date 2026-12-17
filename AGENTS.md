@@ -6,7 +6,9 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 - `agy_chan.py` / `agy_chan.pyw` — thin root entrypoints (`agy_chan.pyw` imports `main` from `agy_chan/__init__.py` for console-less `pythonw.exe`).
 - `agy_chan/__init__.py` — `APP_ID`, `__version__`, `IS_WINDOWS`, `ROOT_DIR`, lazy `main()`.
 - `agy_chan/config.py` — OS paths (`%APPDATA%` / `$XDG_CONFIG_HOME`), atomic `config.json` (`0o600`), rotating logs (`2 MB × 3`, `0o600`).
-- `agy_chan/acp_client.py` — `find_agy_binary()`, `AcpClient` (NDJSON JSON-RPC 2.0 over `agy acp` stdio, `_state_lock`).
+- `agy_chan/acp_client.py` — `AcpClient` (multi-agent ACP NDJSON JSON-RPC 2.0 stdio, `agentCapabilities`, `configOptions`, `_state_lock`).
+- `agy_chan/providers.py` — ACP agent registry (`agy`, Claude Code, Codex, OpenCode, Cursor, DeepSeek, `custom_agents`).
+- `agy_chan/mascots.py`, `mascots/` — built-in & user mascot pack discovery (`pack.json`, hue-tinted fallback, dynamic accent).
 - `agy_chan/ipc.py` — `InstanceLock` (`QLockFile`), `send_ipc()`, `IpcServer` (`QLocalServer` user-only async control).
 - `agy_chan/app.py` — `App` wiring, `install_crash_guard()` (sys/thread/Qt hooks), CLI `main()` (`--debug`/`--toggle`/`--show`/`--quit`).
 - `agy_chan/backends/` — `base.py` (`PlatformBackend` + `capture_screenshot_async`), `hyprland.py`, `windows.py`, `__init__.py` (`get_backend()`).
@@ -19,9 +21,9 @@ PyQt6 floating desktop client for Antigravity CLI (`agy acp`) with an animated a
 - **Package vs root script:** `agy_chan/` shadows `agy_chan.py` on import; keep `main()` exported in `agy_chan/__init__.py` so `agy_chan.pyw` stays unbroken.
 - **Strict OS isolation:** `get_backend()` lazily imports `.windows` or `.hyprland` by `sys.platform`. Keep `winreg`/`ctypes.wintypes` strictly inside `backends/windows.py` and Hyprland IPC inside `backends/hyprland.py`.
 - **PyQt6 threading:** never touch Qt widgets directly from background threads (e.g., `AcpClient` reader); always marshal UI updates via `pyqtSignal` and avoid blocking the main GUI thread with synchronous subprocesses.
-- **ACP protocol (`acp_client.py`):**
-  - Spawns `agy acp` (`CREATE_NO_WINDOW` on Windows) over stdio NDJSON JSON-RPC 2.0.
-  - Lifecycle: `initialize` (`protocolVersion: 1`) → `session/new` → apply saved `session/set_model` / `session/set_mode`.
+- **ACP protocol (`acp_client.py`, `providers.py`):**
+  - Spawns active provider CLI (`CREATE_NO_WINDOW` on Windows) with npm update-notifier env disabled (`npx` init timeout 60s); `custom_agents` must validate `command` as `list[str]` (never `shell=True`).
+  - Lifecycle: `initialize` (`protocolVersion: 1`, parse `agentCapabilities`) → `session/new` → apply saved `provider_prefs` via `session/set_model`/`session/set_mode` or `session/set_config_option` (`configOptions` fallback).
   - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
 - **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `agy-chan-<uid>` (Linux) / `agy-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs.
 - **UI security (`ui/widgets.py`, `ui/chat.py`):** keep `MessageView` restricted to `http`/`https` links; never auto-focus "Allow" buttons on permission cards (350 ms click guard).

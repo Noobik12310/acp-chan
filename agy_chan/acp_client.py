@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -77,7 +78,7 @@ def _parse_capabilities(caps: object) -> dict:
     else:
         supports_images = True
     sess_caps = caps.get("sessionCapabilities")
-    has_list = isinstance(sess_caps, dict) and bool(sess_caps.get("list"))
+    has_list = isinstance(sess_caps, dict) and sess_caps.get("list") is not None
     supports_history = bool(caps.get("loadSession") or caps.get("load_session") or has_list)
     return {"images": supports_images, "history": supports_history}
 
@@ -251,6 +252,10 @@ class AcpClient(QObject):
             self._model_config_id = None
             self._mode_config_id = None
             self._clear_permissions()
+            env = os.environ.copy()
+            env["NPM_CONFIG_UPDATE_NOTIFIER"] = "false"
+            env["NPM_CONFIG_FUND"] = "false"
+            env["NO_UPDATE_NOTIFIER"] = "1"
             popen_kwargs: dict = {
                 "stdin": subprocess.PIPE,
                 "stdout": subprocess.PIPE,
@@ -260,6 +265,7 @@ class AcpClient(QObject):
                 "errors": "replace",
                 "bufsize": 1,
                 "cwd": cwd,
+                "env": env,
             }
             if IS_WINDOWS:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -268,6 +274,7 @@ class AcpClient(QObject):
             threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True).start()
             threading.Thread(target=self._stderr_loop, args=(self.proc,), daemon=True).start()
 
+            init_timeout = 60.0 if Path(cmd[0]).stem.lower() == "npx" else 20.0
             try:
                 init = self._rpc(
                     "initialize",
@@ -276,7 +283,7 @@ class AcpClient(QObject):
                         "clientCapabilities": {},
                         "clientInfo": {"name": APP_ID, "version": __version__},
                     },
-                    timeout=20.0,
+                    timeout=init_timeout,
                 )
                 if "error" in init:
                     raise RuntimeError(init["error"].get("message", "Initialize failed"))
