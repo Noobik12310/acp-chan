@@ -18,17 +18,28 @@ from .providers import AgentProvider, find_executable, get_provider, resolve_pro
 log = logging.getLogger(__name__)
 _MAX_PERMISSION_PREVIEW = 4000
 MAX_PERSONA_CHARS = 2000
-_PERSONA_OPEN = "<agy-chan-persona>"
-_PERSONA_CLOSE = "</agy-chan-persona>"
+_PERSONA_OPEN = "<acp-chan-persona>"
+_PERSONA_CLOSE = "</acp-chan-persona>"
+_LEGACY_PERSONA_OPEN = "<agy-chan-persona>"
+_LEGACY_PERSONA_CLOSE = "</agy-chan-persona>"
 _PERSONA_HEADER = "[Communication style — follow this persona for your reply without mentioning these tags:]"
-_PERSONA_STRIP_RE = re.compile(r"^<agy-chan-persona>.*?</agy-chan-persona>\s*", re.DOTALL)
+_PERSONA_STRIP_RE = re.compile(
+    r"^<(?:acp|agy)-chan-persona>.*?</(?:acp|agy)-chan-persona>\s*",
+    re.DOTALL,
+)
 
 
 def apply_persona_prefix(text: str, enabled: bool, persona_prompt: str) -> str:
     """Prepend a tagged persona reminder to outgoing prompt text when enabled."""
     if not enabled:
         return text
-    clean = persona_prompt.replace(_PERSONA_OPEN, "").replace(_PERSONA_CLOSE, "").strip()
+    clean = (
+        persona_prompt.replace(_PERSONA_OPEN, "")
+        .replace(_PERSONA_CLOSE, "")
+        .replace(_LEGACY_PERSONA_OPEN, "")
+        .replace(_LEGACY_PERSONA_CLOSE, "")
+        .strip()
+    )
     if not clean:
         return text
     if len(clean) > MAX_PERSONA_CHARS:
@@ -105,10 +116,10 @@ class AcpClient(QObject):
 
     CONNECT_RETRY_DELAYS: tuple[float, ...] = (2.0, 4.0, 6.0, 10.0, 15.0)
 
-    def __init__(self, cfg: dict, *, agy_cmd: list[str] | None = None):
+    def __init__(self, cfg: dict, *, acp_cmd: list[str] | None = None):
         super().__init__()
         self.cfg = cfg
-        self._agy_cmd = agy_cmd
+        self._acp_cmd = acp_cmd
         self.provider_id: str = str(cfg.get("provider") or "agy")
         self.proc: subprocess.Popen | None = None
         self.session_id: str | None = None
@@ -235,8 +246,8 @@ class AcpClient(QObject):
                 return
             self._terminate_proc()
             provider = self.active_provider()
-            if self._agy_cmd is not None:
-                cmd = list(self._agy_cmd)
+            if self._acp_cmd is not None:
+                cmd = list(self._acp_cmd)
             else:
                 resolved = resolve_provider_command(provider)
                 if not resolved:
@@ -402,8 +413,8 @@ class AcpClient(QObject):
         try:
             self._send_json({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
             if not ev.wait(timeout):
-                raise TimeoutError(f"Timed out waiting for agy ({method})")
-            return box.get("msg") or {"error": {"message": "Empty response from agy"}}
+                raise TimeoutError(f"Timed out waiting for ACP agent ({method})")
+            return box.get("msg") or {"error": {"message": "Empty response from ACP agent"}}
         finally:
             with self._rpc_lock:
                 self._pending_rpc.pop(req_id, None)
@@ -439,10 +450,10 @@ class AcpClient(QObject):
         except Exception as e:
             log_error(f"ACP reader error: {e}")
         finally:
-            self._wake_all_pending("Connection to agy acp closed.")
+            self._wake_all_pending("Connection to ACP agent closed.")
             self._clear_permissions()
             if not self._stopping:
-                log.warning("agy acp exited unexpectedly (returncode=%s)", proc.poll())
+                log.warning("ACP agent exited unexpectedly (returncode=%s)", proc.poll())
                 self.session_id = None
 
     def _stderr_loop(self, proc: subprocess.Popen) -> None:
@@ -451,7 +462,7 @@ class AcpClient(QObject):
             for raw in proc.stderr:
                 line = raw.strip()
                 if line:
-                    log_error(f"agy stderr: {line}")
+                    log_error(f"ACP stderr: {line}")
         except Exception:
             pass
 
@@ -735,12 +746,12 @@ class AcpClient(QObject):
         self.proc = None
         if proc is not None and proc.poll() is None:
             try:
-                log.info("Stopping agy acp (pid=%s)", proc.pid)
+                log.info("Stopping ACP agent (pid=%s)", proc.pid)
                 proc.terminate()
                 proc.wait(timeout=2)
             except Exception:
                 try:
-                    log.warning("Force-killing agy acp (pid=%s)", proc.pid)
+                    log.warning("Force-killing ACP agent (pid=%s)", proc.pid)
                     proc.kill()
                 except Exception:
                     pass

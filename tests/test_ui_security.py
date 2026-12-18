@@ -4,16 +4,16 @@ from __future__ import annotations
 from PyQt6.QtCore import QUrl
 from PyQt6.QtWidgets import QPushButton
 
-from agy_chan import config
-from agy_chan.acp_client import AcpClient
-from agy_chan.ui.chat import ChatWindow
-from agy_chan.ui.sprites import SpriteSet
-from agy_chan.ui.widgets import MessageView, is_safe_external_url
+from acp_chan import config
+from acp_chan.acp_client import AcpClient
+from acp_chan.ui.chat import ChatWindow
+from acp_chan.ui.sprites import SpriteSet
+from acp_chan.ui.widgets import MessageView, is_safe_external_url
 from tests.conftest import wait_until
 
 
 def test_is_safe_external_url_allows_only_http_https():
-    assert is_safe_external_url(QUrl("https://github.com/Noobik12310/agy-chan"))
+    assert is_safe_external_url(QUrl("https://github.com/Noobik12310/acp-chan"))
     assert is_safe_external_url(QUrl("http://example.com/path?x=1"))
 
     for dangerous in (
@@ -32,7 +32,7 @@ def test_is_safe_external_url_allows_only_http_https():
 def test_message_view_blocks_unsafe_links_and_caps_height(qapp, monkeypatch):
     opened: list[str] = []
     monkeypatch.setattr(
-        "agy_chan.ui.widgets.QDesktopServices.openUrl",
+        "acp_chan.ui.widgets.QDesktopServices.openUrl",
         lambda url: opened.append(url.toString()) or True,
     )
 
@@ -163,7 +163,7 @@ def test_stream_throttling_clear_messages_and_history_recovery(qapp, tmp_path, m
 
 
 def test_failed_screenshot_restores_input_and_does_not_send_prompt(qapp, tmp_path, monkeypatch):
-    from agy_chan import app as app_mod
+    from acp_chan import app as app_mod
 
     sent_prompts: list[tuple[str, str | None]] = []
 
@@ -293,7 +293,7 @@ def test_chat_capabilities_mascot_selection_and_empty_models_menu(qapp, tmp_path
         # Model menu opens even with empty _models so user can switch agents
         assert chat._models == []
         called_exec: list[bool] = []
-        monkeypatch.setattr("agy_chan.ui.chat.QMenu.exec", lambda *_a, **_kw: called_exec.append(True) or None)
+        monkeypatch.setattr("acp_chan.ui.chat.QMenu.exec", lambda *_a, **_kw: called_exec.append(True) or None)
         chat._open_model_menu()
         assert called_exec == [True]
     finally:

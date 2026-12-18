@@ -85,7 +85,7 @@ class ChatWindow(QWidget):
         self._status_override = f"{client.active_provider().name}…"
 
         self.setObjectName("chat")
-        self.setWindowTitle("Agy-chan Chat")
+        self.setWindowTitle("ACP-chan Chat")
         if IS_WINDOWS:
             self.setWindowFlags(
                 Qt.WindowType.FramelessWindowHint
@@ -180,7 +180,7 @@ class ChatWindow(QWidget):
         pl.addLayout(ptop)
 
         self._persona_edit = QPlainTextEdit()
-        self._persona_edit.setPlaceholderText("Custom system prompt for Agy-chan…")
+        self._persona_edit.setPlaceholderText("Custom system prompt for mascot…")
         self._persona_edit.setFixedHeight(84)
         pl.addWidget(self._persona_edit)
 

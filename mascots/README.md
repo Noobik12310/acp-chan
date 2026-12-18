@@ -2,7 +2,7 @@
 
 You can add custom mascot packs in either:
 - `<repo>/mascots/<pack-id>/`
-- `~/.config/agy-chan/mascots/<pack-id>/` (Linux) or `%APPDATA%\agy-chan\mascots\<pack-id>\` (Windows)
+- `~/.config/acp-chan/mascots/<pack-id>/` (Linux) or `%APPDATA%\acp-chan\mascots\<pack-id>\` (Windows)
 
 Each pack folder can contain:
 - Optional `pack.json`:

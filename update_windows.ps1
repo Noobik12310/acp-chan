@@ -29,8 +29,8 @@ if (-not (Test-Path $PythonW)) {
     $PythonW = $PythonExe
 }
 
-$PyScript = Join-Path $RepoDir "agy_chan.py"
-$PywScript = Join-Path $RepoDir "agy_chan.pyw"
+$PyScript = Join-Path $RepoDir "acp_chan.py"
+$PywScript = Join-Path $RepoDir "acp_chan.pyw"
 $ReqFile = Join-Path $RepoDir "requirements.txt"
 
 Push-Location $RepoDir
@@ -52,7 +52,7 @@ try {
 
     $Behind = [int]((& git rev-list --count "HEAD..FETCH_HEAD").Trim())
     if ($Behind -le 0) {
-        Write-Host "Agy-chan is up to date."
+        Write-Host "ACP-chan is up to date."
         exit 0
     }
 
@@ -68,11 +68,11 @@ try {
     }
 
     $Running = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -and ($_.CommandLine -like "*agy_chan.pyw*" -or $_.CommandLine -like "*agy_chan.py*") }
+        Where-Object { $_.CommandLine -and ($_.CommandLine -like "*acp_chan.pyw*" -or $_.CommandLine -like "*acp_chan.py*") }
     $WasRunning = [bool]$Running
 
     if ($WasRunning) {
-        Write-Host "Stopping running Agy-chan before update..."
+        Write-Host "Stopping running ACP-chan before update..."
         & $PythonExe $PyScript --quit 2>$null
         Start-Sleep -Seconds 2
     }
@@ -94,10 +94,10 @@ try {
     }
 
     $NewSha = (& git rev-parse --short HEAD).Trim()
-    Write-Host "Updated Agy-chan to $NewSha."
+    Write-Host "Updated ACP-chan to $NewSha."
 
     if ($WasRunning -or $Restart) {
-        Write-Host "Launching Agy-chan..."
+        Write-Host "Launching ACP-chan..."
         $TargetEntry = if (Test-Path $PywScript) { $PywScript } else { $PyScript }
         Start-Process -FilePath $PythonW -ArgumentList "`"$TargetEntry`"" -WorkingDirectory $RepoDir
     }

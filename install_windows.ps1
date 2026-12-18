@@ -5,8 +5,8 @@
 
 $ErrorActionPreference = "Stop"
 $RepoDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$PywScript = Join-Path $RepoDir "agy_chan.pyw"
-$PyScript = Join-Path $RepoDir "agy_chan.py"
+$PywScript = Join-Path $RepoDir "acp_chan.pyw"
+$PyScript = Join-Path $RepoDir "acp_chan.py"
 
 $PyCmd = Get-Command python -ErrorAction SilentlyContinue
 if (-not $PyCmd) {
@@ -41,9 +41,9 @@ if (-not $AgyCmd -and -not (Test-Path $AgyLocal)) {
 }
 
 Write-Host "[3/5] Generating icon and Start Menu shortcut..."
-$AppDataLocal = Join-Path $env:LOCALAPPDATA "agy-chan"
+$AppDataLocal = Join-Path $env:LOCALAPPDATA "acp-chan"
 New-Item -ItemType Directory -Force -Path $AppDataLocal | Out-Null
-$IcoPath = Join-Path $AppDataLocal "agy-chan.ico"
+$IcoPath = Join-Path $AppDataLocal "acp-chan.ico"
 $SpritePath = Join-Path $RepoDir "sprites\agy-chan-sit_idle.png"
 if (-not (Test-Path $SpritePath)) {
     $SpritePath = Join-Path $RepoDir "sprites\sit_idle.png"
@@ -76,13 +76,13 @@ if not img.isNull():
 }
 
 $StartMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-$ShortcutPath = Join-Path $StartMenuDir "Agy-chan.lnk"
+$ShortcutPath = Join-Path $StartMenuDir "ACP-chan.lnk"
 $WshShell = New-Object -ComObject WScript.Shell
 $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
 $Shortcut.TargetPath = $PythonW
 $Shortcut.Arguments = "`"$PywScript`""
 $Shortcut.WorkingDirectory = $RepoDir
-$Shortcut.Description = "Agy-chan — floating Antigravity assistant"
+$Shortcut.Description = "ACP-chan — floating desktop ACP AI assistant"
 if (Test-Path $IcoPath) {
     $Shortcut.IconLocation = "$IcoPath,0"
 }
@@ -95,7 +95,7 @@ if ($Autostart) {
     if (-not (Test-Path $RunPath)) {
         New-Item -Path $RunPath -Force | Out-Null
     }
-    Set-ItemProperty -Path $RunPath -Name "Agy-chan" -Value "`"$PythonW`" `"$PywScript`""
+    Set-ItemProperty -Path $RunPath -Name "ACP-chan" -Value "`"$PythonW`" `"$PywScript`""
     Write-Host "Autostart enabled in HKCU Run."
 } else {
     Write-Host "Autostart skipped (pass -Autostart to enable, or toggle it in the tray menu)."
@@ -104,7 +104,7 @@ if ($Autostart) {
 Write-Host "[5/5] Scheduled auto-update task..."
 $UpdateScript = Join-Path $RepoDir "update_windows.ps1"
 if ($AutoUpdateTask -and (Test-Path $UpdateScript)) {
-    $TaskName = "Agy-chan AutoUpdate"
+    $TaskName = "ACP-chan AutoUpdate"
     $TaskCmd = "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$UpdateScript`""
     $Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$UpdateScript`"" -WorkingDirectory $RepoDir
     $TriggerLogon = New-ScheduledTaskTrigger -AtLogOn
@@ -113,7 +113,7 @@ if ($AutoUpdateTask -and (Test-Path $UpdateScript)) {
     Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($TriggerLogon, $TriggerDaily) -Settings $Settings -Force | Out-Null
     Write-Host "Scheduled task '$TaskName' registered (command: $TaskCmd)."
 } else {
-    Write-Host "Scheduled task skipped (built-in auto-update runs inside Agy-chan; pass -AutoUpdateTask to also register a Windows Task Scheduler job)."
+    Write-Host "Scheduled task skipped (built-in auto-update runs inside ACP-chan; pass -AutoUpdateTask to also register a Windows Task Scheduler job)."
 }
 
-Write-Host "Done! Launch Agy-chan from Start Menu or run: `"$PythonW`" `"$PywScript`""
+Write-Host "Done! Launch ACP-chan from Start Menu or run: `"$PythonW`" `"$PywScript`""

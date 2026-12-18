@@ -32,10 +32,10 @@ jobs:
           pip install -r requirements.txt pytest ruff
 
       - name: Syntax check
-        run: python -m compileall -q agy_chan agy_chan.py agy_chan.pyw
+        run: python -m compileall -q acp_chan acp_chan.py acp_chan.pyw
 
       - name: Lint with ruff
-        run: ruff check agy_chan tests agy_chan.py agy_chan.pyw
+        run: ruff check acp_chan tests acp_chan.py acp_chan.pyw
 
       - name: Run tests (offscreen Qt)
         env:

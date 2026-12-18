@@ -1,14 +1,14 @@
--- Agy-chan — floating Antigravity assistant with an animated mascot
+-- ACP-chan — floating desktop client for ACP AI agents with customizable anime mascots
 -- Hyprland Lua config wrapper (hl.*); include from ~/.config/hypr/hyprland.lua:
---   require("config.agy_chan")
--- Adjust the path to agy_chan.py below if cloned elsewhere.
+--   require("config.acp_chan")
+-- Adjust the path to acp_chan.py below if cloned elsewhere.
 
-local AGY_CHAN = "python3 " .. (os.getenv("HOME") or "~") .. "/agy-chan/agy_chan.py"
+local ACP_CHAN = "python3 " .. (os.getenv("HOME") or "~") .. "/acp-chan/acp_chan.py"
 
 -- Corner mascot: floating, pinned across workspaces, transparent without borders/shadows/blur
 hl.window_rule({
-    name        = "agy-chan-icon",
-    match       = { class = "^agy-chan$", title = "^Agy-chan$" },
+    name        = "acp-chan-icon",
+    match       = { class = "^acp-chan$", title = "^ACP-chan$" },
     float       = true,
     pin         = true,
     size        = { "10", "10" },
@@ -21,8 +21,8 @@ hl.window_rule({
 
 -- Chat window with the mascot peeking over the top edge
 hl.window_rule({
-    name        = "agy-chan-chat",
-    match       = { class = "^agy-chan$", title = "^Agy-chan Chat$" },
+    name        = "acp-chan-chat",
+    match       = { class = "^acp-chan$", title = "^ACP-chan Chat$" },
     float           = true,
     pin             = true,
     persistent_size = false,
@@ -36,6 +36,6 @@ hl.window_rule({
 
 -- Autostart and SUPER+SHIFT+A hotkey (toggle chat)
 hl.on("hyprland.start", function()
-    hl.exec_cmd(AGY_CHAN)
+    hl.exec_cmd(ACP_CHAN)
 end)
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(AGY_CHAN .. " --toggle"))
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(ACP_CHAN .. " --toggle"))

@@ -9,39 +9,39 @@ import types
 from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QAction
 
-from agy_chan import IS_WINDOWS
+from acp_chan import IS_WINDOWS
 from tests.conftest import wait_until
 
 
 def test_lazy_backend_isolation_on_linux():
     if IS_WINDOWS:
         return
-    import agy_chan.app  # noqa: F401
+    import acp_chan.app  # noqa: F401
 
-    assert "agy_chan.backends.windows" not in sys.modules
+    assert "acp_chan.backends.windows" not in sys.modules
 
 
 def test_hyprland_move_window_allowlist_blocks_lua_injection(monkeypatch):
     if IS_WINDOWS:
         return
-    from agy_chan.backends import hyprland
+    from acp_chan.backends import hyprland
 
     sent: list[str] = []
     monkeypatch.setattr(hyprland, "_hypr_socket_cmd", lambda cmd: sent.append(cmd) or "")
 
-    hyprland._hypr_move_window("Agy-chan", 10, 20)
-    hyprland._hypr_move_window("Agy-chan Chat", 30, 40)
-    hyprland._hypr_move_window('Agy-chan"}}); os.execute("id"); --', 0, 0)
+    hyprland._hypr_move_window("ACP-chan", 10, 20)
+    hyprland._hypr_move_window("ACP-chan Chat", 30, 40)
+    hyprland._hypr_move_window('ACP-chan"}}); os.execute("id"); --', 0, 0)
 
     assert len(sent) == 2
-    assert 'window="title:^Agy-chan$"' in sent[0]
-    assert 'window="title:^Agy-chan Chat$"' in sent[1]
+    assert 'window="title:^ACP-chan$"' in sent[0]
+    assert 'window="title:^ACP-chan Chat$"' in sent[1]
 
 
 def test_hyprland_active_monitor_and_async_screenshot_off_main_thread(qapp, monkeypatch):
     if IS_WINDOWS:
         return
-    from agy_chan.backends import hyprland
+    from acp_chan.backends import hyprland
 
     monkeypatch.setattr(
         hyprland,
@@ -104,9 +104,9 @@ def test_windows_hotkey_parser_and_autostart_recursion_guard(qapp, monkeypatch):
         monkeypatch.setitem(sys.modules, "ctypes.wintypes", fake_wintypes)
 
     # Ensure cleanup after test so lazy-isolation invariants remain untouched
-    prev_mod = sys.modules.pop("agy_chan.backends.windows", None)
+    prev_mod = sys.modules.pop("acp_chan.backends.windows", None)
     try:
-        win_mod = importlib.import_module("agy_chan.backends.windows")
+        win_mod = importlib.import_module("acp_chan.backends.windows")
 
         parsed = win_mod.WinHotkeyManager._parse_hotkey("win+shift+a")
         assert parsed == (
@@ -121,10 +121,10 @@ def test_windows_hotkey_parser_and_autostart_recursion_guard(qapp, monkeypatch):
         assert win_mod.WinHotkeyManager._parse_hotkey("badmod+a") is None
         assert win_mod.WinHotkeyManager._parse_hotkey("") is None
 
-        # Verify autostart points to agy_chan.pyw
+        # Verify autostart points to acp_chan.pyw
         monkeypatch.setattr(win_mod, "winreg", fake_winreg)
         win_mod._set_win_autostart(True)
-        assert written and written[-1][1].endswith('agy_chan.pyw"')
+        assert written and written[-1][1].endswith('acp_chan.pyw"')
 
         # Verify toggling when registry write fails does NOT recurse infinitely
         backend = win_mod.WindowsBackend()
@@ -150,17 +150,17 @@ def test_windows_hotkey_parser_and_autostart_recursion_guard(qapp, monkeypatch):
         assert calls == 1
         assert not act.isChecked()
     finally:
-        sys.modules.pop("agy_chan.backends.windows", None)
+        sys.modules.pop("acp_chan.backends.windows", None)
         if prev_mod is not None:
-            sys.modules["agy_chan.backends.windows"] = prev_mod
+            sys.modules["acp_chan.backends.windows"] = prev_mod
 
 
 def test_windows_installer_avoids_python_string_interpolation():
-    from agy_chan import ROOT_DIR
+    from acp_chan import ROOT_DIR
 
     script = (ROOT_DIR / "install_windows.ps1").read_text(encoding="utf-8")
     assert "r'$SpritePath'" not in script
     assert "r'$IcoPath'" not in script
     assert "$icoCode = @'" in script
     assert '& $PythonExe -c $icoCode $SpritePath $IcoPath' in script
-    assert 'Set-ItemProperty -Path $RunPath -Name "Agy-chan" -Value "`"$PythonW`" `"$PywScript`""' in script
+    assert 'Set-ItemProperty -Path $RunPath -Name "ACP-chan" -Value "`"$PythonW`" `"$PywScript`""' in script

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ACP-chan
+GenericName=ACP AI Assistant
+Comment=Lightweight floating desktop client for ACP AI agents with customizable anime mascots
+Exec=python3 /path/to/acp-chan/acp_chan.py --show
+Icon=/path/to/acp-chan/assets/icon.png
+Terminal=false
+Categories=Utility;
+Keywords=ai;assistant;acp;antigravity;claude;codex;chat;mascot;
+StartupWMClass=acp-chan

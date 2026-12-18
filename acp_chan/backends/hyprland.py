@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Must match window rules in hypr-agy-chan.lua.
-_ALLOWED_WINDOW_TITLES = frozenset({"Agy-chan", "Agy-chan Chat"})
+# Must match window rules in hypr-acp-chan.lua.
+_ALLOWED_WINDOW_TITLES = frozenset({"ACP-chan", "ACP-chan Chat"})
 _DEFAULT_MASCOT_OFFSET = (30, 66)
 _DEFAULT_CHAT_OFFSET = (271, 501)
 _CHAT_MASCOT_DX = 29
@@ -227,7 +227,7 @@ class HyprlandBackend(PlatformBackend):
             QTimer.singleShot(delay, lambda tx=x, ty=y, t=title: _hypr_move_window(t, tx, ty))
 
     def on_chat_about_to_hide(self, app: App) -> None:
-        pos = _hypr_window_pos("Agy-chan Chat")
+        pos = _hypr_window_pos("ACP-chan Chat")
         if pos is None:
             return
         new_cx, new_cy = pos
@@ -246,7 +246,7 @@ class HyprlandBackend(PlatformBackend):
 
     def prepare_show_chat(self, app: App) -> None:
         if app.mascot.isVisible():
-            pos = _hypr_window_pos("Agy-chan")
+            pos = _hypr_window_pos("ACP-chan")
             if pos is not None:
                 bx, by = pos
                 cx, cy = self.clamp_chat_pos(
@@ -258,21 +258,21 @@ class HyprlandBackend(PlatformBackend):
                 app._chat_pos = (cx, cy)
 
     def after_show_chat(self, app: App) -> None:
-        self.restore_window_pos("Agy-chan Chat", app._chat_pos)
+        self.restore_window_pos("ACP-chan Chat", app._chat_pos)
 
     def show_mascot_at_saved_pos(self, app: App) -> None:
         app.mascot.show()
-        self.restore_window_pos("Agy-chan", app._mascot_pos)
+        self.restore_window_pos("ACP-chan", app._mascot_pos)
 
     def reset_positions(self, app: App) -> None:
         mx, my, mw, mh = _hypr_monitor_bounds() or (0, 0, 1920, 1080)
         app._mascot_pos = (mx + mw - _DEFAULT_MASCOT_OFFSET[0], my + mh - _DEFAULT_MASCOT_OFFSET[1])
         app._chat_pos = (mx + mw - _DEFAULT_CHAT_OFFSET[0], my + mh - _DEFAULT_CHAT_OFFSET[1])
         if app.chat.isVisible():
-            _hypr_move_window("Agy-chan Chat", *app._chat_pos)
+            _hypr_move_window("ACP-chan Chat", *app._chat_pos)
             QTimer.singleShot(40, lambda: app.chat.peek_stage.recenter_if_slid())
         if app.mascot.isVisible():
-            _hypr_move_window("Agy-chan", *app._mascot_pos)
+            _hypr_move_window("ACP-chan", *app._mascot_pos)
 
     def cleanup_app(self, app: App) -> None:
         app.chat.peek_stage.hide()
@@ -280,7 +280,7 @@ class HyprlandBackend(PlatformBackend):
             app.mascot.canvas.hide()
 
     def capture_screenshot(self, ref_point: QPoint) -> str:
-        fd, path = tempfile.mkstemp(suffix=".jpg", prefix="agy-chan-")
+        fd, path = tempfile.mkstemp(suffix=".jpg", prefix="acp-chan-")
         os.close(fd)
         try:
             mon_name = _hypr_active_monitor_name()

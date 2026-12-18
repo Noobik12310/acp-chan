@@ -4,8 +4,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from agy_chan import ROOT_DIR
-from agy_chan.updater import AutoUpdater, UpdateCheckResult, apply_update, check_for_updates
+from acp_chan import ROOT_DIR
+from acp_chan.updater import AutoUpdater, UpdateCheckResult, apply_update, check_for_updates
 from tests.conftest import wait_until
 
 

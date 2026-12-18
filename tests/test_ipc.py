@@ -7,12 +7,12 @@ from pathlib import Path
 
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 
-from agy_chan.ipc import InstanceLock, IpcServer, send_ipc
+from acp_chan.ipc import InstanceLock, IpcServer, send_ipc
 from tests.conftest import wait_until
 
 
 def _unique_server() -> str:
-    return f"agy-chan-test-{uuid.uuid4().hex[:12]}"
+    return f"acp-chan-test-{uuid.uuid4().hex[:12]}"
 
 
 def _send_ipc_threaded(qapp, cmd: str, server_name: str) -> bool:

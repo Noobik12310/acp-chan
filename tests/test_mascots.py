@@ -6,8 +6,8 @@ from pathlib import Path
 
 from PyQt6.QtGui import QColor, QImage
 
-from agy_chan.mascots import MASCOTS_DIR, SPRITE_POSE_NAMES, discover_mascots, find_sprite_file, get_mascot_pack
-from agy_chan.ui.sprites import SpriteSet, _shift_outfit_hue
+from acp_chan.mascots import MASCOTS_DIR, SPRITE_POSE_NAMES, discover_mascots, find_sprite_file, get_mascot_pack
+from acp_chan.ui.sprites import SpriteSet, _shift_outfit_hue
 
 
 def test_discover_builtin_and_user_mascot_packs(tmp_path: Path):

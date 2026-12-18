@@ -15,20 +15,20 @@ from . import IS_WINDOWS, ROOT_DIR
 
 if IS_WINDOWS:
     _safe_user = re.sub(r"[^a-zA-Z0-9_-]", "_", os.environ.get("USERNAME", "user")).lower()
-    SERVER_NAME = f"agy-chan-{_safe_user}"
-    CONFIG_DIR = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")) / "agy-chan"
-    LOG_FILE = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "agy-chan" / "logs" / "agy-chan.log"
+    SERVER_NAME = f"acp-chan-{_safe_user}"
+    CONFIG_DIR = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")) / "acp-chan"
+    LOG_FILE = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "acp-chan" / "logs" / "acp-chan.log"
 else:
-    SERVER_NAME = f"agy-chan-{os.getuid()}"
-    CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "agy-chan"
-    LOG_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "agy-chan" / "agy-chan.log"
+    SERVER_NAME = f"acp-chan-{os.getuid()}"
+    CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "acp-chan"
+    LOG_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "acp-chan" / "acp-chan.log"
 
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LOCK_FILE = Path(tempfile.gettempdir()) / f"{SERVER_NAME}.lock"
 SPRITES_DIR = ROOT_DIR / "sprites"
 ASSETS_DIR = ROOT_DIR / "assets"
 
-LOGGER_NAME = "agy_chan"
+LOGGER_NAME = "acp_chan"
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 LOG_MAX_BYTES = 2 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
@@ -174,6 +174,15 @@ def _load_config_unlocked() -> dict:
         else:
             log_error("config error: root JSON value is not an object")
     except FileNotFoundError:
+        if CONFIG_DIR.name == "acp-chan":
+            legacy_file = CONFIG_DIR.parent / "agy-chan" / "config.json"
+            if legacy_file.is_file():
+                try:
+                    legacy_raw = json.loads(legacy_file.read_text(encoding="utf-8"))
+                    if isinstance(legacy_raw, dict):
+                        cfg.update(legacy_raw)
+                except Exception as e:
+                    log_error(f"legacy config migration error: {e}")
         _write_config_unlocked(cfg)
     except Exception as e:
         log_error(f"config error: {e}")

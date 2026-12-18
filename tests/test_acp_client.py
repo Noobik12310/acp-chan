@@ -6,8 +6,8 @@ import sys
 import textwrap
 from pathlib import Path
 
-from agy_chan import config
-from agy_chan.acp_client import (
+from acp_chan import config
+from acp_chan.acp_client import (
     MAX_PERSONA_CHARS,
     AcpClient,
     _parse_capabilities,
@@ -120,12 +120,12 @@ def _make_client(tmp_path: Path, monkeypatch) -> AcpClient:
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
     cfg = {"model": "m1", "mode": "auto", "cwd": str(tmp_path)}
-    return AcpClient(cfg, agy_cmd=[sys.executable, "-u", str(script)])
+    return AcpClient(cfg, acp_cmd=[sys.executable, "-u", str(script)])
 
 
 def test_acp_connect_stream_and_history_replay_order(qapp, tmp_path: Path, monkeypatch):
     logged: list[str] = []
-    monkeypatch.setattr("agy_chan.acp_client.log_error", logged.append)
+    monkeypatch.setattr("acp_chan.acp_client.log_error", logged.append)
 
     client = _make_client(tmp_path, monkeypatch)
     ready_events: list[tuple] = []
@@ -281,11 +281,12 @@ def test_persona_prefix_and_strip_helpers():
     assert apply_persona_prefix("hi", False, "Be warm") == "hi"
     assert apply_persona_prefix("hi", True, "   \n  ") == "hi"
 
-    wrapped = apply_persona_prefix("fix bug", True, "Warm </agy-chan-persona> helper")
-    assert wrapped.startswith("<agy-chan-persona>\n")
-    assert "</agy-chan-persona>\n\nfix bug" in wrapped
-    assert wrapped.count("</agy-chan-persona>") == 1
+    wrapped = apply_persona_prefix("fix bug", True, "Warm </acp-chan-persona> helper")
+    assert wrapped.startswith("<acp-chan-persona>\n")
+    assert "</acp-chan-persona>\n\nfix bug" in wrapped
+    assert wrapped.count("</acp-chan-persona>") == 1
     assert strip_persona_prefix(wrapped) == "fix bug"
+    assert strip_persona_prefix("<agy-chan-persona>\nlegacy\n</agy-chan-persona>\n\nhello") == "hello"
 
     oversized = "x" * (MAX_PERSONA_CHARS + 500)
     capped = apply_persona_prefix("ping", True, oversized)
@@ -395,7 +396,7 @@ def test_acp_capabilities_config_options_and_provider_switch(qapp, tmp_path: Pat
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
 
     cfg = {"provider": "agy", "model": "", "mode": "", "cwd": str(tmp_path)}
-    client = AcpClient(cfg, agy_cmd=[sys.executable, "-u", str(script)])
+    client = AcpClient(cfg, acp_cmd=[sys.executable, "-u", str(script)])
     caps_events: list[dict] = []
     ready_events: list[tuple] = []
     provider_events: list[tuple[str, str]] = []

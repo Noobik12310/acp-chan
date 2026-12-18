@@ -21,7 +21,7 @@ from .ui.sprites import SpriteSet, build_app_icon
 from .updater import AutoUpdater, UpdateCheckResult, spawn_relaunch
 
 log = logging.getLogger(__name__)
-_qt_log = logging.getLogger("agy_chan.qt")
+_qt_log = logging.getLogger("acp_chan.qt")
 _qt_guard = threading.local()
 _QT_HANDLER = None
 
@@ -109,7 +109,7 @@ class App:
 
     def install_update(self) -> None:
         if self.client.running:
-            self.backend.show_notification("Agy-chan update", "Finish current task before updating.")
+            self.backend.show_notification("ACP-chan update", "Finish current task before updating.")
             return
         self.updater.apply_async(manual=True)
 
@@ -130,11 +130,11 @@ class App:
 
     def _on_update_applied(self, msg: str) -> None:
         log.info("Update applied: %s; restarting", msg)
-        self.backend.show_notification("Agy-chan updated", f"{msg}. Restarting...")
+        self.backend.show_notification("ACP-chan updated", f"{msg}. Restarting...")
         if spawn_relaunch():
             QTimer.singleShot(250, self.quit)
         else:
-            self.backend.on_update_error(self, "Updated, please restart Agy-chan manually.", manual=True)
+            self.backend.on_update_error(self, "Updated, please restart ACP-chan manually.", manual=True)
 
     def _on_update_failed(self, err: str, manual: bool) -> None:
         log.warning("Update failed: %s", err)

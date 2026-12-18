@@ -1,4 +1,4 @@
-"""UI components for Agy-chan (sprites, animations, mascot, peek stage, chat)."""
+"""UI components for ACP-chan (sprites, animations, mascot, peek stage, chat)."""
 from __future__ import annotations
 
 from .chat import ChatWindow

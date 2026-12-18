@@ -38,7 +38,7 @@ class MascotCanvas(QWidget):
         self.setMouseTracking(True)
         self.setFixedSize(owner.CANVAS_W, owner.CANVAS_H)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Agy-chan — click to open chat")
+        self.setToolTip("ACP-chan — click to open chat")
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -89,7 +89,7 @@ class MascotWindow(QWidget):
     def __init__(self, sprites: SpriteSet):
         super().__init__()
         self.sprites = sprites
-        self.setWindowTitle("Agy-chan")
+        self.setWindowTitle("ACP-chan")
         if IS_WINDOWS:
             self.setWindowFlags(
                 Qt.WindowType.FramelessWindowHint
@@ -104,7 +104,7 @@ class MascotWindow(QWidget):
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.setFixedSize(self.ANCHOR_SIZE, self.ANCHOR_SIZE)
-        self.setToolTip("Agy-chan — click to open chat")
+        self.setToolTip("ACP-chan — click to open chat")
 
         self._allow_close = False
         self._busy = False
@@ -475,7 +475,7 @@ class MascotWindow(QWidget):
         self._get_agents = get_agents
         self._get_mascots = get_mascots
 
-    def refresh_sprites(self, name: str = "Agy-chan") -> None:
+    def refresh_sprites(self, name: str = "ACP-chan") -> None:
         tip = f"{name} — click to open chat"
         self.setToolTip(tip)
         if self.canvas is not None:

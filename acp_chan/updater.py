@@ -233,16 +233,16 @@ def apply_update(
 
 
 def spawn_relaunch(repo_dir: Path = ROOT_DIR, delay_s: float = 1.5) -> bool:
-    """Spawn a detached helper that waits briefly and relaunches Agy-chan."""
+    """Spawn a detached helper that waits briefly and relaunches ACP-chan."""
     exe = Path(sys.executable)
     if IS_WINDOWS:
         pythonw = exe.with_name("pythonw.exe")
         launcher = str(pythonw if pythonw.exists() else exe)
-        pyw = (repo_dir / "agy_chan.pyw").resolve()
-        entry = str(pyw if pyw.exists() else (repo_dir / "agy_chan.py").resolve())
+        pyw = (repo_dir / "acp_chan.pyw").resolve()
+        entry = str(pyw if pyw.exists() else (repo_dir / "acp_chan.py").resolve())
     else:
         launcher = str(exe)
-        entry = str((repo_dir / "agy_chan.py").resolve())
+        entry = str((repo_dir / "acp_chan.py").resolve())
 
     kw: dict = {
         "cwd": str(repo_dir),

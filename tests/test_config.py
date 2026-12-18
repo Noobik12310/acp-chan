@@ -7,13 +7,13 @@ import stat
 import threading
 from pathlib import Path
 
-from agy_chan import IS_WINDOWS, config
+from acp_chan import IS_WINDOWS, config
 
 
 def _patch_paths(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
     cfg_dir = tmp_path / "cfg"
     cfg_file = cfg_dir / "config.json"
-    log_file = tmp_path / "logs" / "agy-chan.log"
+    log_file = tmp_path / "logs" / "acp-chan.log"
     monkeypatch.setattr(config, "CONFIG_DIR", cfg_dir)
     monkeypatch.setattr(config, "CONFIG_FILE", cfg_file)
     monkeypatch.setattr(config, "LOG_FILE", log_file)
@@ -79,3 +79,19 @@ def test_private_rotating_log_handler_permissions(tmp_path: Path):
             assert stat.S_IMODE(os.stat(log_path).st_mode) == 0o600
     finally:
         handler.close()
+
+
+def test_load_config_migrates_legacy_agy_chan_config(monkeypatch, tmp_path: Path):
+    legacy_dir = tmp_path / "agy-chan"
+    legacy_dir.mkdir()
+    (legacy_dir / "config.json").write_text(json.dumps({"mascot": "codex", "mode": "ask"}), encoding="utf-8")
+
+    new_dir = tmp_path / "acp-chan"
+    new_file = new_dir / "config.json"
+    monkeypatch.setattr(config, "CONFIG_DIR", new_dir)
+    monkeypatch.setattr(config, "CONFIG_FILE", new_file)
+
+    loaded = config.load_config()
+    assert loaded["mascot"] == "codex"
+    assert loaded["mode"] == "ask"
+    assert new_file.is_file()

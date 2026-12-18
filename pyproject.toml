@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agy-chan"
+name = "acp-chan"
 version = "0.0.3"
 description = "Universal floating desktop ACP client with customizable anime mascots"
 readme = "README.md"
@@ -20,10 +20,10 @@ dev = [
 ]
 
 [project.scripts]
-agy-chan = "agy_chan:main"
+acp-chan = "acp_chan:main"
 
 [tool.setuptools.packages.find]
-include = ["agy_chan*"]
+include = ["acp_chan*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -39,4 +39,4 @@ select = ["E", "F", "W", "I", "B"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agy_chan", "tests"]
+known-first-party = ["acp_chan", "tests"]

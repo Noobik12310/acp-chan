@@ -1,17 +1,20 @@
 # Changelog
 
-All notable changes to **Agy-chan** are documented in this file.
+All notable changes to **ACP-chan** (formerly **Agy-chan**) are documented in this file.
 
-## [0.0.3] — 2026-12-18
+## [0.0.3] — 2026-12-19
 
-Multi-agent ACP client architecture and customizable mascot packs.
+Project renamed to **ACP-chan**, multi-agent ACP client architecture, and customizable mascot packs (including custom **GPT-chan** sprites).
+
+### Changed
+- **Project Rename (`agy-chan` → `acp-chan`):** renamed package (`acp_chan/`), CLI entrypoints (`acp_chan.py`, `acp_chan.pyw`), Hyprland config (`hypr-acp-chan.lua`), desktop entry (`acp-chan.desktop`), IPC sockets, and config/log paths (`~/.config/acp-chan`, `%APPDATA%\acp-chan`) with automatic one-time migration from legacy `agy-chan/config.json` and `<agy-chan-persona>` history tags.
 
 ### Added
-- **Universal ACP Provider Registry (`agy_chan/providers.py`):** built-in presets for Antigravity (`agy acp`), Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex CLI (`@agentclientprotocol/codex-acp`), OpenCode (`opencode acp`), Cursor Agent (`cursor-agent acp`), and DeepSeek Harness (`dsh --profile acp`), plus `custom_agents` support in `config.json`.
+- **Universal ACP Provider Registry (`acp_chan/providers.py`):** built-in presets for Antigravity (`agy acp`), Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex CLI (`@agentclientprotocol/codex-acp`), OpenCode (`opencode acp`), Cursor Agent (`cursor-agent acp`), and DeepSeek Harness (`dsh --profile acp`), plus `custom_agents` support in `config.json`.
 - **Live Agent Switcher:** switch ACP agents from the header menu or mascot right-click menu even when the current agent is disconnected; stores per-provider model/mode preferences under `provider_prefs`.
 - **Capability Detection & `configOptions` Fallback:** reads `agentCapabilities` (`promptCapabilities.image`, `loadSession` / `sessionCapabilities.list`) to disable unsupported buttons (`📷`, `🕘`) cleanly and supports ACP `session/set_config_option`.
-- **Mascot Packs & Dynamic Themes (`agy_chan/mascots.py`, `mascots/`):** switch between `Agy-chan`, `Claude-chan`, `Codex-chan`, and `Cyber-chan` or drop custom 12-PNG / `pack.json` packs into `mascots/` or `~/.config/agy-chan/mascots/`, dynamically re-theming the chat accent and outfit/hair tint.
-- **Built-in Auto-Update & Windows Updater (`agy_chan/updater.py`, `update_windows.ps1`):** safe git fast-forward updater tracking `origin/main` with periodic background checks, automatic `requirements.txt` sync, deferred restart when an agent turn is active, Windows tray controls (**Auto-update (main)**, **Check for updates**), and optional `-AutoUpdateTask` scheduling in `install_windows.ps1`.
+- **Mascot Packs & Dynamic Themes (`acp_chan/mascots.py`, `mascots/`):** added dedicated `GPT-chan` sprites in `mascots/codex/`, renamed default sprites to `sprites/agy-chan-*.png`, added `<prefix>-<pose>.png` resolution, and supported custom packs in `mascots/` or `~/.config/acp-chan/mascots/`.
+- **Built-in Auto-Update & Windows Updater (`acp_chan/updater.py`, `update_windows.ps1`):** safe git fast-forward updater tracking `origin/main` with periodic background checks, automatic `requirements.txt` sync, deferred restart when an agent turn is active, Windows tray controls (**Auto-update (main)**, **Check for updates**), and optional `-AutoUpdateTask` scheduling in `install_windows.ps1`.
 
 ## [0.0.2] — 2026-12-17
 

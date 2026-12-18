@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from ..app import App
 
 _WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-_WIN_RUN_NAME = "Agy-chan"
+_WIN_RUN_NAME = "ACP-chan"
 
 
 def _win_workarea(point: QPoint | None = None) -> tuple[int, int, int, int]:
@@ -54,8 +54,8 @@ def _set_win_autostart(enabled: bool) -> None:
                 exe = Path(sys.executable)
                 pythonw = exe.with_name("pythonw.exe")
                 launcher = str(pythonw if pythonw.exists() else exe)
-                pyw = (ROOT_DIR / "agy_chan.pyw").resolve()
-                entry = pyw if pyw.exists() else (ROOT_DIR / "agy_chan.py").resolve()
+                pyw = (ROOT_DIR / "acp_chan.pyw").resolve()
+                entry = pyw if pyw.exists() else (ROOT_DIR / "acp_chan.py").resolve()
                 winreg.SetValueEx(k, _WIN_RUN_NAME, 0, winreg.REG_SZ, f'"{launcher}" "{entry}"')
             else:
                 try:
@@ -209,7 +209,7 @@ class WindowsBackend(PlatformBackend):
         icon = build_app_icon(app.sprites)
         tray = QSystemTrayIcon(icon, app.qapp)
         hl = self._hotkey.active_label if (self._hotkey and self._hotkey.active_label) else "Win+Shift+A"
-        tray.setToolTip(f"Agy-chan v{__version__} ({hl})")
+        tray.setToolTip(f"ACP-chan v{__version__} ({hl})")
 
         menu = QMenu()
         self._tray_toggle_act = QAction("Open chat", menu)
@@ -292,15 +292,15 @@ class WindowsBackend(PlatformBackend):
 
         if status == "update_available":
             detail = result.summary or f"{result.behind_count} new commit(s) on {result.target_branch}"
-            self.show_notification("Agy-chan update available", detail)
+            self.show_notification("ACP-chan update available", detail)
         elif status == "up_to_date" and manual:
-            self.show_notification("Agy-chan", "You are already on the latest version.")
+            self.show_notification("ACP-chan", "You are already on the latest version.")
         elif status == "dirty":
             log.info("Auto-update skipped: local uncommitted changes present")
             if manual:
-                self.show_notification("Agy-chan update skipped", "Local uncommitted changes present.")
+                self.show_notification("ACP-chan update skipped", "Local uncommitted changes present.")
         elif status in ("wrong_branch", "not_git") and manual:
-            self.show_notification("Agy-chan update skipped", result.summary or status)
+            self.show_notification("ACP-chan update skipped", result.summary or status)
         elif status == "error" and manual:
             self.on_update_error(app, result.error or "Update check failed.", manual=True)
 
@@ -310,7 +310,7 @@ class WindowsBackend(PlatformBackend):
             self._tray_check_update_act.setEnabled(True)
             self._tray_check_update_act.setText("Check for updates")
         if manual and self._tray is not None:
-            self._tray.showMessage("Agy-chan update failed", message, QSystemTrayIcon.MessageIcon.Warning, 5000)
+            self._tray.showMessage("ACP-chan update failed", message, QSystemTrayIcon.MessageIcon.Warning, 5000)
 
     def cleanup_app(self, app: App) -> None:
         if self._hotkey is not None:

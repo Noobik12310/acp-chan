@@ -1,7 +1,7 @@
 """Tests for ACP provider registry, command resolution, and custom agent validation."""
 from __future__ import annotations
 
-from agy_chan.providers import (
+from acp_chan.providers import (
     BUILTIN_PROVIDERS,
     get_provider,
     load_providers,
@@ -18,13 +18,13 @@ def test_resolve_provider_command_prefers_first_available_and_npx_fallback(monke
     claude = get_provider("claude-code")
 
     monkeypatch.setattr(
-        "agy_chan.providers.find_executable",
+        "acp_chan.providers.find_executable",
         lambda b: "/usr/bin/npx" if b == "npx" else None,
     )
     assert resolve_provider_command(claude) == ["/usr/bin/npx", "-y", "@agentclientprotocol/claude-agent-acp"]
 
     monkeypatch.setattr(
-        "agy_chan.providers.find_executable",
+        "acp_chan.providers.find_executable",
         lambda b: "/usr/local/bin/claude-agent-acp" if b == "claude-agent-acp" else "/usr/bin/npx",
     )
     assert resolve_provider_command(claude) == ["/usr/local/bin/claude-agent-acp"]
