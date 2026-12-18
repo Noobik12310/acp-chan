@@ -44,7 +44,10 @@ Write-Host "[3/5] Generating icon and Start Menu shortcut..."
 $AppDataLocal = Join-Path $env:LOCALAPPDATA "agy-chan"
 New-Item -ItemType Directory -Force -Path $AppDataLocal | Out-Null
 $IcoPath = Join-Path $AppDataLocal "agy-chan.ico"
-$SpritePath = Join-Path $RepoDir "sprites\sit_idle.png"
+$SpritePath = Join-Path $RepoDir "sprites\agy-chan-sit_idle.png"
+if (-not (Test-Path $SpritePath)) {
+    $SpritePath = Join-Path $RepoDir "sprites\sit_idle.png"
+}
 
 if (Test-Path $SpritePath) {
     $prevQpa = $env:QT_QPA_PLATFORM

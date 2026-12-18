@@ -15,20 +15,21 @@ log = logging.getLogger(__name__)
 MASCOTS_DIR = ROOT_DIR / "mascots"
 USER_MASCOTS_DIR = CONFIG_DIR / "mascots"
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-_SPRITE_PNG_NAMES = frozenset({
-    "sit_idle.png",
-    "sit_blink.png",
-    "sit_sleep.png",
-    "rest_phone.png",
-    "rest_phone_blink.png",
-    "peek_down.png",
-    "peek_down_left.png",
-    "peek_down_right.png",
-    "peek_blink.png",
-    "peek_think.png",
-    "peek_call.png",
-    "peek_happy_wave.png",
-})
+SPRITE_POSE_NAMES: tuple[str, ...] = (
+    "sit_idle",
+    "sit_blink",
+    "sit_sleep",
+    "rest_phone",
+    "rest_phone_blink",
+    "peek_down",
+    "peek_down_left",
+    "peek_down_right",
+    "peek_blink",
+    "peek_think",
+    "peek_call",
+    "peek_happy_wave",
+)
+_SPRITE_PNG_NAMES = frozenset(f"{pose}.png" for pose in SPRITE_POSE_NAMES)
 
 
 @dataclass(frozen=True)
@@ -54,8 +55,28 @@ def _default_agy_pack() -> MascotPack:
     )
 
 
+def find_sprite_file(directory: Path, pose: str) -> Path | None:
+    """Resolve `<pose>.png` or `<prefix>-<pose>.png` inside `directory`."""
+    if not directory.is_dir():
+        return None
+    exact = directory / f"{pose}.png"
+    if exact.is_file():
+        return exact
+    suffix = f"-{pose}.png"
+    matches = sorted(
+        (p for p in directory.iterdir() if p.is_file() and p.name.endswith(suffix)),
+        key=lambda p: p.name.lower(),
+    )
+    return matches[0] if matches else None
+
+
+def has_pack_sprites(directory: Path) -> bool:
+    """Return True if `directory` contains at least one recognized mascot sprite PNG."""
+    return any(find_sprite_file(directory, pose) is not None for pose in SPRITE_POSE_NAMES)
+
+
 def _has_pack_sprites(directory: Path) -> bool:
-    return any((directory / name).is_file() for name in _SPRITE_PNG_NAMES)
+    return has_pack_sprites(directory)
 
 
 def _parse_pack_dir(pack_dir: Path) -> MascotPack | None:

@@ -7,6 +7,7 @@ from PyQt6.QtCore import QRect, Qt
 from PyQt6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QRegion
 
 from ..config import ASSETS_DIR, SPRITES_DIR
+from ..mascots import SPRITE_POSE_NAMES, find_sprite_file, has_pack_sprites
 
 
 def _shift_outfit_hue(im: QImage, deg: int) -> QImage:
@@ -68,11 +69,7 @@ def build_sprite_region(
 
 
 class SpriteSet:
-    NAMES = (
-        "sit_idle", "sit_blink", "sit_sleep", "rest_phone", "rest_phone_blink",
-        "peek_down", "peek_down_left", "peek_down_right", "peek_blink",
-        "peek_think", "peek_call", "peek_happy_wave",
-    )
+    NAMES = SPRITE_POSE_NAMES
 
     def __init__(self, directory: Path = SPRITES_DIR, *, hue_shift: int = 0):
         self.directory = directory
@@ -88,13 +85,13 @@ class SpriteSet:
         self._regions.clear()
 
         source_dir = directory
-        if source_dir != SPRITES_DIR and not any((source_dir / f"{name}.png").is_file() for name in self.NAMES):
+        if source_dir != SPRITES_DIR and not has_pack_sprites(source_dir):
             source_dir = SPRITES_DIR
 
         apply_tint = hue_shift % 360 != 0
         for name in self.NAMES:
-            p = source_dir / f"{name}.png"
-            if not p.is_file():
+            p = find_sprite_file(source_dir, name)
+            if p is None:
                 continue
             if apply_tint:
                 im = QImage(str(p))

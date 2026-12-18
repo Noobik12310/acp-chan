@@ -42,6 +42,7 @@ QPushButton#modebtn:disabled {{ color: #757682; }}
 QPushButton#personabtn[active="true"] {{ background: #3b2748; color: #f29bd4; border: 1px solid #6b437f; }}
 QPushButton#personabtn[active="true"]:hover {{ background: #4c315d; color: #ffffff; }}
 QFrame#personapanel {{ background: #1b1d28; border-bottom: 1px solid #2b2d3c; }}
+QFrame#personapanel QLabel {{ color: #e8eaf2; font-size: 11px; }}
 QFrame#personapanel QCheckBox {{ color: #e8eaf2; font-size: 11px; spacing: 6px; }}
 QFrame#personapanel QComboBox {{ background: #252736; color: #eef0f8; border: 1px solid #35384b; border-radius: 6px; padding: 2px 6px; font-size: 11px; }}
 QFrame#personapanel QComboBox QAbstractItemView {{ background: #20222d; color: #e8eaf2; selection-background-color: {acc}; }}

@@ -282,7 +282,7 @@ def test_chat_capabilities_mascot_selection_and_empty_models_menu(qapp, tmp_path
         assert idx >= 0
         chat._mascot_combo.setCurrentIndex(idx)
         chat._persona_reset_btn.click()
-        assert "Codex-chan" in chat._persona_edit.toPlainText()
+        assert "GPT-chan" in chat._persona_edit.toPlainText()
         chat._persona_save_btn.click()
         assert chosen_mascots == ["codex"]
 

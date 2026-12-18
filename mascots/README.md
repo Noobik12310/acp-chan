@@ -15,5 +15,5 @@ Each pack folder can contain:
     "default_persona": "Optional default persona text..."
   }
   ```
-- Optional transparent PNG sprites (`sit_idle.png`, `sit_blink.png`, `sit_sleep.png`, `rest_phone.png`, `rest_phone_blink.png`, `peek_down.png`, `peek_down_left.png`, `peek_down_right.png`, `peek_blink.png`, `peek_think.png`, `peek_call.png`, `peek_happy_wave.png`).
-  If no PNGs are present in the folder, the built-in sprites are used with `hue_shift` applied.
+- Optional transparent PNG sprites named either `<pose>.png` or `<prefix>-<pose>.png` (for example `GPT-chan-sit_idle.png` or `sit_idle.png`), for poses: `sit_idle`, `sit_blink`, `sit_sleep`, `rest_phone`, `rest_phone_blink`, `peek_down`, `peek_down_left`, `peek_down_right`, `peek_blink`, `peek_think`, `peek_call`, `peek_happy_wave`.
+  If no PNGs are present in the folder, the built-in `sprites/` are used with `hue_shift` applied.

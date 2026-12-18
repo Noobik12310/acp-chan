@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PyQt6.QtGui import QColor, QImage
 
-from agy_chan.mascots import MASCOTS_DIR, discover_mascots, get_mascot_pack
+from agy_chan.mascots import MASCOTS_DIR, SPRITE_POSE_NAMES, discover_mascots, find_sprite_file, get_mascot_pack
 from agy_chan.ui.sprites import SpriteSet, _shift_outfit_hue
 
 
@@ -59,11 +59,38 @@ def test_shift_outfit_hue_preserves_skin_and_transparent_pixels():
 
 def test_spriteset_reload_tints_and_clears_region_cache(qapp):
     sprites = SpriteSet()
-    assert "sit_idle" in sprites.pix
+    assert set(SPRITE_POSE_NAMES) <= set(sprites.pix)
     reg_before = sprites.get_region("sit_idle")
     assert not reg_before.isEmpty()
 
-    sprites.reload(MASCOTS_DIR / "codex", hue_shift=-70)
+    codex_pack = get_mascot_pack("codex")
+    assert codex_pack.name == "GPT-chan"
+    assert codex_pack.hue_shift == 0
+
+    sprites.reload(MASCOTS_DIR / "codex", hue_shift=codex_pack.hue_shift)
     assert "sit_idle" in sprites.pix
+    assert "peek_down" in sprites.pix
+    assert sprites.get("peek_think") is not None
     assert sprites._regions == {}
     assert not sprites.get_region("sit_idle").isEmpty()
+
+
+def test_find_sprite_file_supports_prefixed_and_plain_names(tmp_path: Path):
+    prefixed = tmp_path / "prefixed"
+    prefixed.mkdir()
+    (prefixed / "GPT-chan-peek_down.png").write_bytes(b"a")
+    (prefixed / "GPT-chan-peek_down_left.png").write_bytes(b"b")
+    (prefixed / "GPT-chan-rest_phone.png").write_bytes(b"c")
+    (prefixed / "GPT-chan-rest_phone_blink.png").write_bytes(b"d")
+
+    assert find_sprite_file(prefixed, "peek_down") == prefixed / "GPT-chan-peek_down.png"
+    assert find_sprite_file(prefixed, "peek_down_left") == prefixed / "GPT-chan-peek_down_left.png"
+    assert find_sprite_file(prefixed, "rest_phone") == prefixed / "GPT-chan-rest_phone.png"
+    assert find_sprite_file(prefixed, "rest_phone_blink") == prefixed / "GPT-chan-rest_phone_blink.png"
+    assert find_sprite_file(prefixed, "sit_sleep") is None
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "sit_idle.png").write_bytes(b"x")
+    (plain / "custom-sit_idle.png").write_bytes(b"y")
+    assert find_sprite_file(plain, "sit_idle") == plain / "sit_idle.png"

@@ -12,11 +12,11 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (`agy`, *
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="sprites/sit_idle.png" width="96" alt="sit_idle"><br><sub>Sitting in the corner</sub></td>
-    <td align="center"><img src="sprites/rest_phone.png" width="96" alt="rest_phone"><br><sub>Scrolling her phone</sub></td>
-    <td align="center"><img src="sprites/peek_down.png" width="96" alt="peek_down"><br><sub>Peeking at chat</sub></td>
-    <td align="center"><img src="sprites/peek_think.png" width="96" alt="peek_think"><br><sub>Thinking</sub></td>
-    <td align="center"><img src="sprites/peek_happy_wave.png" width="96" alt="peek_happy_wave"><br><sub>Calling / done!</sub></td>
+    <td align="center"><img src="sprites/agy-chan-sit_idle.png" width="96" alt="sit_idle"><br><sub>Sitting in the corner</sub></td>
+    <td align="center"><img src="sprites/agy-chan-rest_phone.png" width="96" alt="rest_phone"><br><sub>Scrolling her phone</sub></td>
+    <td align="center"><img src="sprites/agy-chan-peek_down.png" width="96" alt="peek_down"><br><sub>Peeking at chat</sub></td>
+    <td align="center"><img src="sprites/agy-chan-peek_think.png" width="96" alt="peek_think"><br><sub>Thinking</sub></td>
+    <td align="center"><img src="sprites/agy-chan-peek_happy_wave.png" width="96" alt="peek_happy_wave"><br><sub>Calling / done!</sub></td>
   </tr>
 </table>
 <br>
@@ -68,7 +68,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
 - **Multi-agent ACP support:** switch live between **Antigravity (`agy acp`)**, **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor Agent**, **DeepSeek Harness**, or your own `custom_agents` entries in `config.json`, with automatic capability detection (`images`, `history`, `configOptions`).
-- **Mascot packs & themes (`♡` / right-click):** switch between built-in mascot palettes (`Agy-chan`, `Claude-chan`, `Codex-chan`, `Cyber-chan`) or drop your own 12-PNG pack into [mascots/](mascots/) or `~/.config/agy-chan/mascots/`.
+- **Mascot packs & themes (`♡` / right-click):** switch between built-in mascots (`Agy-chan`, `GPT-chan`, `Claude-chan`, `Cyber-chan`) or drop your own 12-PNG pack into [mascots/](mascots/) or `~/.config/agy-chan/mascots/`.
 - **Models, modes & history:** switch models and agent modes right from the header, browse recent sessions, view Markdown responses, tool cards, and interactive permission prompts.
 - **Custom persona (`♡`):** optional warm Agy-chan behavior prompt with an inline ON/OFF toggle and custom system prompt editor saved in `config.json`.
 - **Screen sharing (`📷`):** briefly hides the chat/mascot, captures the active screen as JPEG, and attaches it to your prompt.
