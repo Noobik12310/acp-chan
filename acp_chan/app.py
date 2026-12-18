@@ -11,9 +11,9 @@ from PyQt6.QtWidgets import QApplication
 from . import APP_ID, IS_WINDOWS, __version__
 from .acp_client import AcpClient
 from .backends import get_backend
-from .config import ensure_logging, load_config, setup_logging, update_config
+from .config import DEFAULT_PERSONA, ensure_logging, load_config, setup_logging, update_config
 from .ipc import InstanceLock, IpcServer, send_ipc
-from .mascots import discover_mascots, get_mascot_pack
+from .mascots import discover_mascots, get_mascot_pack, is_default_persona_prompt
 from .providers import is_provider_available, load_providers
 from .ui.chat import ChatWindow
 from .ui.mascot import MascotWindow
@@ -170,9 +170,15 @@ class App:
         return [(p.id, p.name, p.id == cur) for p in discover_mascots()]
 
     def switch_mascot(self, mascot_id: str) -> None:
-        pack = get_mascot_pack(mascot_id)
+        packs = discover_mascots()
+        pack = get_mascot_pack(mascot_id, packs)
         self.cfg["mascot"] = pack.id
         update_config({"mascot": pack.id})
+        cur_prompt = str(self.cfg.get("persona_prompt") or "")
+        if is_default_persona_prompt(cur_prompt, packs):
+            target_prompt = pack.default_persona or DEFAULT_PERSONA
+            if target_prompt != cur_prompt:
+                self.client.set_persona(bool(self.cfg.get("persona_enabled", True)), target_prompt)
         self.sprites.reload(pack.directory, hue_shift=pack.hue_shift)
         self.mascot.refresh_sprites(pack.name)
         self.chat.peek_stage.refresh_sprites()

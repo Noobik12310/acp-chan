@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
 from .. import IS_WINDOWS
 from ..acp_client import AcpClient
 from ..config import DEFAULT_PERSONA
-from ..mascots import MascotPack, discover_mascots, get_mascot_pack
+from ..mascots import MascotPack, discover_mascots, get_mascot_pack, is_default_persona_prompt
 from ..providers import is_provider_available, load_providers
 from .peek_stage import PeekStage
 from .sprites import SpriteSet
@@ -166,6 +166,7 @@ class ChatWindow(QWidget):
         pmascot_row.setSpacing(6)
         pmascot_row.addWidget(QLabel("Mascot:"))
         self._mascot_combo = QComboBox()
+        self._mascot_combo.currentIndexChanged.connect(self._on_mascot_combo_changed)
         pmascot_row.addWidget(self._mascot_combo, 1)
         pl.addLayout(pmascot_row)
 
@@ -585,6 +586,11 @@ class ChatWindow(QWidget):
                 self._mascot_combo.setCurrentIndex(selected_idx)
         finally:
             self._mascot_combo.blockSignals(False)
+
+    def _on_mascot_combo_changed(self, _index: int) -> None:
+        cur_text = self._persona_edit.toPlainText()
+        if is_default_persona_prompt(cur_text, self._mascot_packs or None):
+            self._reset_persona_default()
 
     def _reset_persona_default(self) -> None:
         mid = str(self._mascot_combo.currentData() or self.cfg.get("mascot") or "agy")

@@ -1,13 +1,13 @@
 # AGENTS.md — ACP-chan
 
-PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Claude Code, Codex, OpenCode, Cursor, DeepSeek, custom) with customizable anime mascots (Python 3.11+, GPL-3.0, Windows 10/11 & Linux / Hyprland 0.57+).
+PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Claude Code, Codex, DeepSeek, custom) with customizable anime mascots (Python 3.11+, GPL-3.0, Windows 10/11 & Linux / Hyprland 0.57+).
 
 ## Module Map
 - `acp_chan.py` / `acp_chan.pyw` — thin root entrypoints (`acp_chan.pyw` imports `main` from `acp_chan/__init__.py` for console-less `pythonw.exe`).
 - `acp_chan/__init__.py` — `APP_ID` (`acp-chan`), `__version__`, `IS_WINDOWS`, `ROOT_DIR`, lazy `main()`.
 - `acp_chan/config.py` — OS paths (`%APPDATA%\acp-chan` / `$XDG_CONFIG_HOME/acp-chan`, migrates legacy `agy-chan/config.json`), atomic `config.json` (`0o600`), rotating logs (`2 MB × 3`, `0o600`).
 - `acp_chan/acp_client.py` — `AcpClient` (multi-agent ACP NDJSON JSON-RPC 2.0 stdio, `agentCapabilities`, `configOptions`, `_state_lock`).
-- `acp_chan/providers.py` — ACP agent registry (`agy`, Claude Code, Codex, OpenCode, Cursor, DeepSeek, `custom_agents`).
+- `acp_chan/providers.py` — ACP agent registry (`agy`, Claude Code, Codex, DeepSeek, `custom_agents`).
 - `acp_chan/mascots.py`, `mascots/` — built-in & user mascot pack discovery (`pack.json`, hue-tinted fallback, dynamic accent).
 - `acp_chan/ipc.py` — `InstanceLock` (`QLockFile`), `send_ipc()`, `IpcServer` (`QLocalServer` user-only async control).
 - `acp_chan/updater.py` — `check_for_updates()`, `apply_update()` (fast-forward-only on `main`, `GIT_TERMINAL_PROMPT=0`, `CREATE_NO_WINDOW`), `spawn_relaunch()`, `AutoUpdater`.

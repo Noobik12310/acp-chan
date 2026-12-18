@@ -1,6 +1,6 @@
 # ACP-chan
 
-A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigravity `agy`**, **Claude Code**, **Codex CLI**, **OpenCode**, **Cursor Agent**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
+A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigravity `agy`**, **Claude Code**, **Codex CLI**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
 ![version](https://img.shields.io/badge/version-0.0.3-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
@@ -40,7 +40,7 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigr
   </tr>
 </table>
 
-<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original characters for Claude, DeepSeek, OpenCode, Cursor, and other harnesses (plus the remaining GPT-chan wave/think poses) are planned for future updates. For now, <code>Claude-chan</code> and <code>Cyber-chan</code> use color-tinted palettes, and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
+<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original characters for Claude and DeepSeek (plus the remaining GPT-chan wave/think poses) are planned for future updates. For now, <code>Claude-chan</code> and <code>DeepSeek-chan</code> use color-tinted palettes (each with her own distinct personality), and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
 
 <br><br>
 
@@ -83,7 +83,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
                  │  • agy acp                │
                  │  • Claude Code ACP        │
                  │  • Codex CLI ACP          │
-                 │  • OpenCode / Cursor / DS │
+                 │  • DeepSeek Harness ACP   │
                  │  • custom_agents          │
                  └─────────────┬─────────────┘
                                │
@@ -105,12 +105,10 @@ Switch agents live from the chat header (`✦ ... → Switch agent`) or the masc
 
 | Agent | Provider ID | Command(s) | Default Mascot |
 | --- | --- | --- | --- |
-| **Antigravity (`agy`)** | `agy` | `agy acp` | `Agy-chan` |
-| **Claude Code** | `claude-code` | `claude-agent-acp`, `claude-acp`, or `npx -y @agentclientprotocol/claude-agent-acp` | `Claude-chan` |
-| **Codex CLI** | `codex` | `codex-acp` or `npx -y @agentclientprotocol/codex-acp` | `GPT-chan` |
-| **OpenCode** | `opencode` | `opencode acp` | `Cyber-chan` |
-| **Cursor Agent** | `cursor` | `cursor-agent acp` | `Cyber-chan` |
-| **DeepSeek Harness** | `deepseek` | `dsh --profile acp`, `dsh-acp`, or `npx -y @deepseek-ai/dsh-acp` | `Cyber-chan` |
+| **Antigravity (`agy`)** | `agy` | `agy acp` | `Agy-chan` (energetic & upbeat) |
+| **Claude Code** | `claude-code` | `claude-agent-acp`, `claude-acp`, or `npx -y @agentclientprotocol/claude-agent-acp` | `Claude-chan` (mature, cozy, lightly tsundere) |
+| **Codex CLI** | `codex` | `codex-acp` or `npx -y @agentclientprotocol/codex-acp` | `GPT-chan` (calm, sweet & composed) |
+| **DeepSeek Harness** | `deepseek` | `dsh --profile acp`, `dsh-acp`, or `npx -y @deepseek-ai/dsh-acp` | `DeepSeek-chan` (sharp late-night coder) |
 | **Custom Agents** | any | Configured via `custom_agents` in `config.json` | configurable |
 
 Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%\acp-chan\config.json`):
@@ -136,8 +134,8 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
 - **Multi-agent ACP support:** switch live between any built-in or custom ACP agent with automatic capability detection (disables `📷` or `🕘` cleanly if an agent doesn't support images or history).
-- **Mascot packs & dynamic themes (`♡` / right-click):** switch between **Agy-chan**, **GPT-chan**, **Claude-chan**, and **Cyber-chan** — or drop your own custom pack (`pack.json` + `<prefix>-<pose>.png` or `<pose>.png`) into [mascots/](mascots/) or `~/.config/acp-chan/mascots/`. See [mascots/README.md](mascots/README.md).
-- **Custom persona (`♡`):** optional warm mascot persona with an inline ON/OFF toggle, custom system prompt editor, and per-mascot `Default` presets saved in `config.json`.
+- **Mascot packs & dynamic themes (`♡` / right-click):** switch between **Agy-chan**, **GPT-chan**, **Claude-chan**, and **DeepSeek-chan** — or drop your own custom pack (`pack.json` + `<prefix>-<pose>.png` or `<pose>.png`) into [mascots/](mascots/) or `~/.config/acp-chan/mascots/`. See [mascots/README.md](mascots/README.md).
+- **Per-mascot personalities (`♡`):** each mascot has her own built-in personality that switches automatically with the mascot (without overwriting custom prompts), plus an inline ON/OFF toggle and editor saved in `config.json`.
 - **Screen sharing (`📷`):** briefly hides the chat/mascot, captures the active screen as JPEG, and attaches it to your prompt.
 - **Remembered position & hotkeys:** remembers where you dragged the window between open/close; `↘` resets it to the default corner.
   - Windows: `Win + Shift + A` (or `Ctrl + Alt + A` fallback if reserved) + system tray controls.
@@ -149,7 +147,7 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 
 ### Requirements
 - **Python 3.11+** and **PyQt6** (`pip install -r requirements.txt`)
-- At least one **ACP-compatible CLI agent** installed and signed in (e.g. `agy`, Claude Code ACP, Codex ACP, OpenCode, Cursor Agent, or DeepSeek Harness)
+- At least one **ACP-compatible CLI agent** installed and signed in (e.g. `agy`, Claude Code ACP, Codex ACP, or DeepSeek Harness)
 
 ### Windows 10 / 11
 
@@ -218,7 +216,7 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 | [install_windows.ps1](install_windows.ps1), [update_windows.ps1](update_windows.ps1) | Windows setup helper (`PyQt6`, `.ico`, Start Menu shortcut, `-Autostart`, `-AutoUpdateTask`) and standalone git fast-forward updater |
 | [pyproject.toml](pyproject.toml), [requirements.txt](requirements.txt) | Packaging metadata, dependencies (`PyQt6>=6.5,<7`), pytest & ruff config |
 | [tests/](tests/) | Automated offscreen unit test suite (`pytest`) |
-| [sprites/](sprites/), [mascots/](mascots/) | Default `Agy-chan` sprites (`agy-chan-*.png`) and mascot packs (`GPT-chan`, `Claude-chan`, `Cyber-chan`) |
+| [sprites/](sprites/), [mascots/](mascots/) | Default `Agy-chan` sprites (`agy-chan-*.png`) and mascot packs (`GPT-chan`, `Claude-chan`, `DeepSeek-chan`) |
 | [hypr-acp-chan.lua](hypr-acp-chan.lua) | Hyprland Lua window rules, autostart, and hotkey |
 | [acp-chan.desktop](acp-chan.desktop), [assets/](assets/) | Linux desktop entry, app icon, and live preview screenshots |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

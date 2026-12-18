@@ -6,7 +6,14 @@ from pathlib import Path
 
 from PyQt6.QtGui import QColor, QImage
 
-from acp_chan.mascots import MASCOTS_DIR, SPRITE_POSE_NAMES, discover_mascots, find_sprite_file, get_mascot_pack
+from acp_chan.mascots import (
+    MASCOTS_DIR,
+    SPRITE_POSE_NAMES,
+    discover_mascots,
+    find_sprite_file,
+    get_mascot_pack,
+    is_default_persona_prompt,
+)
 from acp_chan.ui.sprites import SpriteSet, _shift_outfit_hue
 
 
@@ -29,7 +36,12 @@ def test_discover_builtin_and_user_mascot_packs(tmp_path: Path):
     packs = discover_mascots(builtin_dir=MASCOTS_DIR, user_dir=user_dir)
     by_id = {p.id: p for p in packs}
 
-    assert {"agy", "claude", "codex", "cyber", "sakura"} <= set(by_id)
+    assert {"agy", "claude", "codex", "deepseek", "sakura"} <= set(by_id)
+    assert "cyber" not in by_id
+    assert by_id["deepseek"].name == "DeepSeek-chan"
+    assert is_default_persona_prompt(by_id["codex"].default_persona, packs)
+    assert is_default_persona_prompt(by_id["claude"].default_persona, packs)
+    assert not is_default_persona_prompt("My own custom persona", packs)
     assert by_id["sakura"].name == "Sakura-chan"
     assert by_id["sakura"].accent == "#ff79c6"
     assert by_id["sakura"].hue_shift == 60

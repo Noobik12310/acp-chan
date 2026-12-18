@@ -11,7 +11,7 @@ from acp_chan.providers import (
 
 def test_builtin_providers_present():
     ids = {p.id for p in BUILTIN_PROVIDERS}
-    assert {"agy", "claude-code", "codex", "opencode", "cursor", "deepseek"} <= ids
+    assert ids == {"agy", "claude-code", "codex", "deepseek"}
 
 
 def test_resolve_provider_command_prefers_first_available_and_npx_fallback(monkeypatch):
@@ -32,7 +32,7 @@ def test_resolve_provider_command_prefers_first_available_and_npx_fallback(monke
 
 def test_load_providers_parses_custom_agents_and_ignores_invalid():
     custom = [
-        {"id": "my-agent", "name": "My Agent", "command": ["my-cli", "--acp"], "default_mascot": "cyber"},
+        {"id": "my-agent", "name": "My Agent", "command": ["my-cli", "--acp"], "default_mascot": "deepseek"},
         {"id": "codex", "name": "Custom Codex", "command": ["my-codex", "acp"]},
         "not-a-dict",
         {"id": "", "name": "Empty ID", "command": ["x"]},
@@ -44,7 +44,7 @@ def test_load_providers_parses_custom_agents_and_ignores_invalid():
 
     assert "my-agent" in by_id
     assert by_id["my-agent"].commands == (("my-cli", "--acp"),)
-    assert by_id["my-agent"].default_mascot == "cyber"
+    assert by_id["my-agent"].default_mascot == "deepseek"
     assert by_id["my-agent"].builtin is False
 
     # Builtin override by id

@@ -281,6 +281,15 @@ def test_chat_capabilities_mascot_selection_and_empty_models_menu(qapp, tmp_path
         idx = chat._mascot_combo.findData("codex")
         assert idx >= 0
         chat._mascot_combo.setCurrentIndex(idx)
+        assert "GPT-chan" in chat._persona_edit.toPlainText()
+
+        chat._persona_edit.setPlainText("My custom prompt")
+        idx_claude = chat._mascot_combo.findData("claude")
+        assert idx_claude >= 0
+        chat._mascot_combo.setCurrentIndex(idx_claude)
+        assert chat._persona_edit.toPlainText() == "My custom prompt"
+
+        chat._mascot_combo.setCurrentIndex(idx)
         chat._persona_reset_btn.click()
         assert "GPT-chan" in chat._persona_edit.toPlainText()
         chat._persona_save_btn.click()

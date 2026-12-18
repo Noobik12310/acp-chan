@@ -49,20 +49,6 @@ BUILTIN_PROVIDERS: tuple[AgentProvider, ...] = (
         default_mascot="codex",
     ),
     AgentProvider(
-        id="opencode",
-        name="OpenCode",
-        commands=(("opencode", "acp"),),
-        hint="Install OpenCode CLI (`opencode`) and ensure it is in PATH.",
-        default_mascot="cyber",
-    ),
-    AgentProvider(
-        id="cursor",
-        name="Cursor Agent",
-        commands=(("cursor-agent", "acp"),),
-        hint="Install Cursor CLI (`cursor-agent`) and sign in.",
-        default_mascot="cyber",
-    ),
-    AgentProvider(
         id="deepseek",
         name="DeepSeek Harness",
         commands=(
@@ -71,7 +57,7 @@ BUILTIN_PROVIDERS: tuple[AgentProvider, ...] = (
             ("npx", "-y", "@deepseek-ai/dsh-acp"),
         ),
         hint="Install DeepSeek Harness (`dsh`) or `@deepseek-ai/dsh-acp`.",
-        default_mascot="cyber",
+        default_mascot="deepseek",
     ),
 )
 
