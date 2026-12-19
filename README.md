@@ -36,11 +36,11 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigr
     <td align="center"><img src="mascots/codex/GPT-chan-rest_phone.png" width="90" alt="GPT-chan phone"></td>
     <td align="center"><img src="mascots/codex/GPT-chan-sit_sleep.png" width="90" alt="GPT-chan sleeping"></td>
     <td align="center"><img src="mascots/codex/GPT-chan-peek_down.png" width="90" alt="GPT-chan peeking"></td>
-    <td align="center"><img src="mascots/codex/GPT-chan-peek_blink.png" width="90" alt="GPT-chan blinking"></td>
+    <td align="center"><img src="mascots/codex/GPT-chan-peek_happy_wave.png" width="90" alt="GPT-chan waving"></td>
   </tr>
 </table>
 
-<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original characters for Claude and DeepSeek (plus the remaining GPT-chan wave/think poses) are planned for future updates. For now, <code>Claude-chan</code> and <code>DeepSeek-chan</code> use color-tinted palettes (each with her own distinct personality), and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
+<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original characters for Claude and DeepSeek are planned for future updates. For now, <code>Claude-chan</code> and <code>DeepSeek-chan</code> use color-tinted palettes (each with her own distinct personality), and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
 
 <br><br>
 

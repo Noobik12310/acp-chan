@@ -80,9 +80,7 @@ def test_spriteset_reload_tints_and_clears_region_cache(qapp):
     assert codex_pack.hue_shift == 0
 
     sprites.reload(MASCOTS_DIR / "codex", hue_shift=codex_pack.hue_shift)
-    assert "sit_idle" in sprites.pix
-    assert "peek_down" in sprites.pix
-    assert sprites.get("peek_think") is not None
+    assert set(SPRITE_POSE_NAMES) <= set(sprites.pix)
     assert sprites._regions == {}
     assert not sprites.get_region("sit_idle").isEmpty()
 
