@@ -2,7 +2,7 @@
 
 A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigravity `agy`**, **Claude Code**, **Codex CLI**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
-![version](https://img.shields.io/badge/version-0.0.3-7c6cff?style=flat-square)
+![version](https://img.shields.io/badge/version-0.0.4-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![pyqt6](https://img.shields.io/badge/UI-PyQt6-41cd52?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Hyprland)-56ccf2?style=flat-square)
@@ -17,7 +17,7 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigr
   <tr>
     <th>Mascot</th>
     <th align="center">Sitting</th>
-    <th align="center">Phone</th>
+    <th align="center">Device</th>
     <th align="center">Sleeping</th>
     <th align="center">Peeking</th>
     <th align="center">Reaction</th>
@@ -38,9 +38,17 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigr
     <td align="center"><img src="mascots/codex/GPT-chan-peek_down.png" width="90" alt="GPT-chan peeking"></td>
     <td align="center"><img src="mascots/codex/GPT-chan-peek_happy_wave.png" width="90" alt="GPT-chan waving"></td>
   </tr>
+  <tr>
+    <td align="center"><b>Claude-chan</b><br><sub>Claude Code</sub></td>
+    <td align="center"><img src="mascots/claude/Claude-chan-sit_idle.png" width="90" alt="Claude-chan sitting"></td>
+    <td align="center"><img src="mascots/claude/Claude-chan-rest_phone.png" width="90" alt="Claude-chan MacBook"></td>
+    <td align="center"><img src="mascots/claude/Claude-chan-sit_sleep.png" width="90" alt="Claude-chan sleeping"></td>
+    <td align="center"><img src="mascots/claude/Claude-chan-peek_down.png" width="90" alt="Claude-chan peeking"></td>
+    <td align="center"><img src="mascots/claude/Claude-chan-peek_happy_wave.png" width="90" alt="Claude-chan waving"></td>
+  </tr>
 </table>
 
-<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original characters for Claude and DeepSeek are planned for future updates. For now, <code>Claude-chan</code> and <code>DeepSeek-chan</code> use color-tinted palettes (each with her own distinct personality), and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
+<sub>✨ <b>More anime mascots coming soon!</b> Dedicated original character art for DeepSeek-chan is planned for a future update. For now, <code>DeepSeek-chan</code> uses a color-tinted palette (with her own distinct personality), and you can also drop your own mascot pack into <code>mascots/</code>.</sub>
 
 <br><br>
 
@@ -63,7 +71,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 - Originally built "just for myself" on **Linux (Wayland / Hyprland)** as **Agy-chan**.
 - Ported to **Windows 10/11** and expanded into **ACP-chan** to work with any ACP-compatible coding agent and multiple anime mascots.
-- Current version is **`0.0.3`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
+- Current version is **`0.0.4`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
 
 ---
 
@@ -130,7 +138,7 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 
 ## Features
 
-- **Collapsed corner mascot:** sits in a screen corner, blinks, scrolls her phone, nods off, and falls asleep (with dream bubbles and `Zzz`).
+- **Collapsed corner mascot:** sits in a screen corner, blinks smoothly, uses her phone or MacBook with live screen light on her face, and falls asleep (with dream bubbles and `Zzz`).
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
 - **Multi-agent ACP support:** switch live between any built-in or custom ACP agent with automatic capability detection (disables `📷` or `🕘` cleanly if an agent doesn't support images or history).
@@ -196,11 +204,11 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 
 ---
 
-## Risks & Limitations (`v0.0.3`)
+## Risks & Limitations (`v0.0.4`)
 
 - **The agent can run commands and edit files.** The client proxies prompts to your chosen ACP agent (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
 - **Screenshots (`📷`) capture the whole screen.** Clicking the camera button grabs your entire active display and sends a JPEG to the model — don't attach screenshots if passwords, tokens, or private info are visible.
-- **Early alpha `0.0.3`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
+- **Early alpha `0.0.4`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
 - **Windows hotkey reservation.** On Windows 11, `Win + Shift + A` may already be reserved by the OS — when that happens, the app automatically falls back to `Ctrl + Alt + A` (check the tray icon tooltip to see which hotkey is active).
 - **GPL-3.0 license.** Chosen for compatibility with `PyQt6`'s GPLv3 license (see [LICENSE](LICENSE)).
 

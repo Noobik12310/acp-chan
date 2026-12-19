@@ -83,7 +83,7 @@ class MascotWindow(QWidget):
     CANVAS_OY = -174
 
     SLEEP_IDLE_SECS = 35.0
-    REST_MODES = ("sit", "phone", "nod")
+    REST_MODES = ("sit", "phone")
     SLEEP_MODES = ("sleep_zzz", "sleep_dream")
 
     def __init__(self, sprites: SpriteSet):
@@ -293,7 +293,7 @@ class MascotWindow(QWidget):
             self._rest_mode = random.choice(choices)
             self._next_rest_switch = now + random.uniform(22.0, 42.0)
 
-        if now >= self._next_blink and not sleeping and self._rest_mode != "nod":
+        if now >= self._next_blink and not sleeping:
             self._blink_until = now + 0.14
             if not self._double_blink and random.random() < 0.22:
                 self._double_blink = True
@@ -345,35 +345,20 @@ class MascotWindow(QWidget):
             deg = -3.0 if self._sleep_mode == "sleep_dream" else 0.0
         elif self._rest_mode == "phone":
             key = "rest_phone_blink" if blinking else "rest_phone"
-            dy = math.sin(self._t * 2.2) * 1.6 + abs(math.sin(self._t * 7.0)) * 0.5 - self._hover_lift
-        elif self._rest_mode == "nod":
-            # nodding off: smooth downward droop followed by a quick startle
-            cycle = self._t % 4.5
-            if cycle < 3.4:
-                droop = math.sin((cycle / 3.4) * (math.pi * 0.5))
-                deg = droop * 4.2
-                dy = droop * 2.5 - self._hover_lift
-                key = "sit_blink"
-            elif cycle < 3.7:
-                deg = -1.2
-                dy = -2.0 - self._hover_lift
-                key = "sit_idle"
-            else:
-                deg = 0.0
-                dy = math.sin(self._t * 2.2) * 1.5 - self._hover_lift
-                key = "sit_idle"
+            dy = math.sin(self._t * 2.2) * 1.4 + abs(math.sin(self._t * 7.0)) * 0.4 - self._hover_lift
         else:
             key = "sit_blink" if blinking else "sit_idle"
-            dy = math.sin(self._t * 2.3) * 2.0 - self._hover_lift
-            deg = math.sin(self._t * 1.2) * 2.0
+            dy = math.sin(self._t * 2.1) * 1.5 - self._hover_lift
+            deg = math.sin(self._t * 1.0) * 0.8
 
         pm = self.sprites.get(key)
         if pm is not None:
             x = (cw - pm.width()) / 2.0 + dx
             y = ch - pm.height() - 4.0 + dy
             if self._rest_mode == "phone" and not sleeping and not self._busy and not self._call_reason and not done_active:
-                draw_phone_glow(p, cw * 0.57, ch * 0.49 + dy, self._t)
-            draw_pixmap_tilted(p, pm, x, y, deg)
+                draw_phone_glow(p, pm, x, y, deg, self._t)
+            else:
+                draw_pixmap_tilted(p, pm, x, y, deg)
         else:
             r = QRect(0, 0, cw, ch).adjusted(58, 58, -58, -58)
             p.setBrush(QColor("#7c6cff"))

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import QPoint, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 
 
 def draw_pixmap_tilted(p: QPainter, pm: QPixmap, x: float, y: float, deg: float) -> None:
@@ -86,14 +86,82 @@ def draw_dream_bubble(p: QPainter, cx: float, cy: float, phase: float) -> None:
     p.restore()
 
 
-def draw_phone_glow(p: QPainter, cx: float, cy: float, phase: float) -> None:
+_SCREEN_BASE_CACHE: dict[int, QImage] = {}
+
+
+def draw_phone_glow(p: QPainter, pm: QPixmap, x: float, y: float, deg: float, phase: float) -> None:
+    """Draw `pm` lit on its face/chest/hands by screen light clipped strictly to the sprite alpha."""
+    key = pm.cacheKey()
+    base = _SCREEN_BASE_CACHE.get(key)
+    if base is None:
+        if len(_SCREEN_BASE_CACHE) >= 8:
+            _SCREEN_BASE_CACHE.clear()
+        base = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        _SCREEN_BASE_CACHE[key] = base
+
+    w, h = base.width(), base.height()
+    pulse = 0.5 + 0.35 * math.sin(phase * 3.0) + 0.15 * math.sin(phase * 7.3)
+    pulse = max(0.0, min(1.0, pulse))
+
+    light = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    light.fill(QColor(0, 0, 0, 0))
+    lp = QPainter(light)
+    lp.setRenderHint(QPainter.RenderHint.Antialiasing)
+    lp.setPen(Qt.PenStyle.NoPen)
+
+    # Upward screen cast from device (~0.55, 0.53) across chest, hands, chin, and face
+    a_cast = int(42 + 65 * pulse)
+    g1 = QRadialGradient(QPointF(w * 0.50, h * 0.41), w * 0.31, QPointF(w * 0.55, h * 0.53))
+    c0 = QColor("#4ad2ff")
+    c0.setAlpha(a_cast)
+    c1 = QColor("#2fb8ff")
+    c1.setAlpha(int(a_cast * 0.48))
+    c2 = QColor("#2fb8ff")
+    c2.setAlpha(0)
+    g1.setColorAt(0.0, c0)
+    g1.setColorAt(0.55, c1)
+    g1.setColorAt(1.0, c2)
+    lp.setBrush(g1)
+    lp.drawEllipse(QPointF(w * 0.50, h * 0.41), w * 0.31, h * 0.29)
+
+    # Focused lower-face / glasses / chin bounce highlight
+    a_face = int(38 + 62 * pulse)
+    g2 = QRadialGradient(QPointF(w * 0.48, h * 0.33), w * 0.19, QPointF(w * 0.50, h * 0.38))
+    f0 = QColor("#7ce6ff")
+    f0.setAlpha(a_face)
+    f1 = QColor("#45ccff")
+    f1.setAlpha(int(a_face * 0.42))
+    f2 = QColor("#45ccff")
+    f2.setAlpha(0)
+    g2.setColorAt(0.0, f0)
+    g2.setColorAt(0.55, f1)
+    g2.setColorAt(1.0, f2)
+    lp.setBrush(g2)
+    lp.drawEllipse(QPointF(w * 0.48, h * 0.33), w * 0.19, h * 0.16)
+
+    lp.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    lp.drawImage(0, 0, base)
+    lp.end()
+
+    out = QImage(base)
+    op = QPainter(out)
+    op.setCompositionMode(QPainter.CompositionMode.CompositionMode_SoftLight)
+    op.drawImage(0, 0, light)
+    op.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    op.setOpacity(0.55)
+    op.drawImage(0, 0, light)
+    op.setOpacity(1.0)
+    op.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    op.drawImage(0, 0, base)
+    op.end()
+
+    if abs(deg) < 0.05:
+        p.drawImage(QPoint(round(x), round(y)), out)
+        return
     p.save()
-    pulse = 0.5 + 0.5 * math.sin(phase * 3.5)
-    c = QColor("#69d2ff")
-    c.setAlpha(int(30 + 45 * pulse))
-    p.setBrush(c)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.drawEllipse(QRectF(cx - 16, cy - 11, 32, 22))
+    p.translate(x + w / 2.0, y + h)
+    p.rotate(deg)
+    p.drawImage(QPoint(round(-w / 2.0), round(-h)), out)
     p.restore()
 
 

@@ -84,6 +84,13 @@ def test_spriteset_reload_tints_and_clears_region_cache(qapp):
     assert sprites._regions == {}
     assert not sprites.get_region("sit_idle").isEmpty()
 
+    claude_pack = get_mascot_pack("claude")
+    assert claude_pack.name == "Claude-chan"
+    assert claude_pack.hue_shift == 0
+    sprites.reload(MASCOTS_DIR / "claude", hue_shift=claude_pack.hue_shift)
+    assert set(SPRITE_POSE_NAMES) <= set(sprites.pix)
+    assert not sprites.get_region("sit_idle").isEmpty()
+
 
 def test_find_sprite_file_supports_prefixed_and_plain_names(tmp_path: Path):
     prefixed = tmp_path / "prefixed"

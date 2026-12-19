@@ -2,6 +2,17 @@
 
 All notable changes to **ACP-chan** (formerly **Agy-chan**) are documented in this file.
 
+## [0.0.4] — 2026-12-19
+
+Full original **Claude-chan** sprite pack, smooth idle animations, and directional screen-to-face lighting.
+
+### Added
+- **Claude-chan 12/12 Sprite Pack (`mascots/claude/Claude-chan-*.png`):** dedicated original anime mascot pack for Claude Code with copper-orange high ponytail, glasses, office blazer with starburst lapel pin, MacBook typing pose (`rest_phone`/`rest_phone_blink`), sleeping pose (`sit_sleep`), and all 7 chat `peek_*` reactions (`hue_shift: 0`).
+
+### Changed
+- **Directional Screen-to-Face Lighting (`acp_chan/ui/effects.py`, `acp_chan/ui/mascot.py`):** replaced the floating background glow ellipse behind `rest_phone` with subtle cyan screen light (`SoftLight` + `Screen`) strictly clipped to the sprite's alpha silhouette (`DestinationIn`), illuminating the mascot's face, glasses, chest, and hands without background artifacts.
+- **Smooth `sit_idle` Animation (`acp_chan/ui/mascot.py`):** removed the abrupt `"nod"` droop-and-snap idle mode, leaving smooth breathing and gentle sway.
+
 ## [0.0.3] — 2026-12-19
 
 Project renamed to **ACP-chan**, multi-agent ACP client architecture, and customizable mascot packs (including custom **GPT-chan** sprites).

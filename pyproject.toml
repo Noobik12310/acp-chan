@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acp-chan"
-version = "0.0.3"
+version = "0.0.4"
 description = "Universal floating desktop ACP client with customizable anime mascots"
 readme = "README.md"
 license = { file = "LICENSE" }
