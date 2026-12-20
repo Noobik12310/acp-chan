@@ -23,8 +23,26 @@ else:
     CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "acp-chan"
     LOG_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "acp-chan" / "acp-chan.log"
 
+def _default_lock_file(
+    is_windows: bool | None = None,
+    server_name: str | None = None,
+    config_dir: Path | None = None,
+    runtime_dir: str | None = None,
+) -> Path:
+    """Resolve the single-instance lock file path in a user-private directory on POSIX."""
+    win = IS_WINDOWS if is_windows is None else is_windows
+    srv = SERVER_NAME if server_name is None else server_name
+    cfg_dir = CONFIG_DIR if config_dir is None else config_dir
+    if win:
+        return Path(tempfile.gettempdir()) / f"{srv}.lock"
+    rt = os.environ.get("XDG_RUNTIME_DIR") if runtime_dir is None else runtime_dir
+    if rt and os.path.isdir(rt) and os.access(rt, os.W_OK):
+        return Path(rt) / f"{srv}.lock"
+    return cfg_dir / f"{srv}.lock"
+
+
 CONFIG_FILE = CONFIG_DIR / "config.json"
-LOCK_FILE = Path(tempfile.gettempdir()) / f"{SERVER_NAME}.lock"
+LOCK_FILE = _default_lock_file()
 SPRITES_DIR = ROOT_DIR / "sprites"
 ASSETS_DIR = ROOT_DIR / "assets"
 
@@ -55,7 +73,7 @@ DEFAULT_CONFIG = {
     "persona_prompt": DEFAULT_PERSONA,
     "provider_prefs": {},
     "custom_agents": [],
-    "auto_update": True,
+    "auto_update": False,
     "update_branch": "main",
 }
 
@@ -165,14 +183,42 @@ def _write_config_unlocked(cfg: dict) -> None:
         raise
 
 
-def _load_config_unlocked() -> dict:
+def _backup_corrupt_config_unlocked(raw_bytes: bytes) -> None:
+    """Preserve corrupt config.json bytes in config.json.bak atomically with owner-only mode."""
+    bak_path = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.bak")
+    try:
+        if bak_path.is_file() and bak_path.read_bytes() == raw_bytes:
+            return
+        _ensure_private_dir(CONFIG_DIR)
+        fd, tmp_path = tempfile.mkstemp(prefix=".config-bak-", suffix=".tmp", dir=str(CONFIG_DIR))
+        try:
+            if not IS_WINDOWS:
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw_bytes)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, bak_path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+    except OSError as e:
+        log_error(f"config backup error: {e}")
+
+
+def _load_config_with_status_unlocked() -> tuple[dict, bool]:
     cfg = dict(DEFAULT_CONFIG)
     try:
-        raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            cfg.update(raw)
-        else:
-            log_error("config error: root JSON value is not an object")
+        raw_bytes = CONFIG_FILE.read_bytes()
     except FileNotFoundError:
         if CONFIG_DIR.name == "acp-chan":
             legacy_file = CONFIG_DIR.parent / "agy-chan" / "config.json"
@@ -184,9 +230,31 @@ def _load_config_unlocked() -> dict:
                 except Exception as e:
                     log_error(f"legacy config migration error: {e}")
         _write_config_unlocked(cfg)
+        return cfg, False
     except Exception as e:
         log_error(f"config error: {e}")
-    return cfg
+        return cfg, True
+
+    try:
+        raw = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        log_error(f"config error: {e}")
+        _backup_corrupt_config_unlocked(raw_bytes)
+        return cfg, True
+    except Exception as e:
+        log_error(f"config error: {e}")
+        return cfg, True
+
+    if isinstance(raw, dict):
+        cfg.update(raw)
+        return cfg, False
+    log_error("config error: root JSON value is not an object")
+    _backup_corrupt_config_unlocked(raw_bytes)
+    return cfg, True
+
+
+def _load_config_unlocked() -> dict:
+    return _load_config_with_status_unlocked()[0]
 
 
 def load_config() -> dict:
@@ -200,9 +268,12 @@ def save_config(cfg: dict) -> None:
 
 
 def update_config(updates: dict) -> dict:
-    """Atomically load, merge updates, and persist config.json."""
+    """Atomically load, merge updates, and persist config.json without clobbering corrupt files."""
     with _CONFIG_LOCK:
-        cfg = _load_config_unlocked()
+        cfg, corrupt = _load_config_with_status_unlocked()
         cfg.update(updates)
+        if corrupt:
+            log_error("config update skipped: corrupt config.json preserved (backup saved to config.json.bak)")
+            return cfg
         _write_config_unlocked(cfg)
         return cfg

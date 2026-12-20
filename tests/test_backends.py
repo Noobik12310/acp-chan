@@ -164,3 +164,38 @@ def test_windows_installer_avoids_python_string_interpolation():
     assert "$icoCode = @'" in script
     assert '& $PythonExe -c $icoCode $SpritePath $IcoPath' in script
     assert 'Set-ItemProperty -Path $RunPath -Name "ACP-chan" -Value "`"$PythonW`" `"$PywScript`""' in script
+
+
+def test_hyprland_popup_drag_throttles_rapid_moves(monkeypatch):
+    if IS_WINDOWS:
+        return
+    from acp_chan.backends import hyprland
+
+    moved: list[tuple[str, int, int]] = []
+    now_box = [10.0]
+    cur_box = [(100, 100)]
+
+    monkeypatch.setattr(hyprland.time, "monotonic", lambda: now_box[0])
+    monkeypatch.setattr(hyprland, "_hypr_cursorpos", lambda: cur_box[0])
+    monkeypatch.setattr(hyprland, "_hypr_window_pos", lambda _t: (50, 50))
+    monkeypatch.setattr(hyprland, "_hypr_move_window", lambda t, x, y: moved.append((t, x, y)))
+
+    owner = types.SimpleNamespace(windowTitle=lambda: "ACP-chan", windowHandle=lambda: None)
+    drag = hyprland._PopupWindowDrag(owner)
+    drag.start(QPoint(0, 0))
+    drag.move(QPoint(10, 0))  # enters drag mode at t=10.0
+    assert moved == []
+
+    now_box[0] = 10.005
+    cur_box[0] = (110, 100)
+    drag.move(QPoint(20, 0))  # throttled (<16ms)
+    assert moved == []
+
+    now_box[0] = 10.025
+    cur_box[0] = (120, 105)
+    drag.move(QPoint(30, 5))
+    assert moved == [("ACP-chan", 70, 55)]
+
+    now_box[0] = 10.050
+    drag.move(QPoint(30, 5))  # same cursor pos skipped
+    assert moved == [("ACP-chan", 70, 55)]

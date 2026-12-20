@@ -17,6 +17,7 @@ from .providers import AgentProvider, find_executable, get_provider, resolve_pro
 
 log = logging.getLogger(__name__)
 _MAX_PERMISSION_PREVIEW = 4000
+_MAX_STDERR_CHARS = 500
 MAX_PERSONA_CHARS = 2000
 _PERSONA_OPEN = "<acp-chan-persona>"
 _PERSONA_CLOSE = "</acp-chan-persona>"
@@ -27,6 +28,60 @@ _PERSONA_STRIP_RE = re.compile(
     r"^<(?:acp|agy)-chan-persona>.*?</(?:acp|agy)-chan-persona>\s*",
     re.DOTALL,
 )
+_AUTH_SCHEME_RE = re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_KNOWN_TOKEN_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[po]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b"
+)
+_KV_SECRET_RE = re.compile(
+    r'(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|secret|password|passwd|authorization)\b(\s*[=:]\s*)(["\']?)[^\s"\',;}{]+\3'
+)
+
+
+def _is_valid_rpc_id(val: object) -> bool:
+    """Return True if val is a valid hashable JSON-RPC request/response id."""
+    return isinstance(val, (str, int)) and not isinstance(val, bool)
+
+
+def _rpc_error_message(resp: dict, default: str) -> str:
+    """Extract a readable error message from a JSON-RPC error response."""
+    err = resp.get("error")
+    if isinstance(err, dict):
+        msg = err.get("message")
+        if msg is not None and str(msg):
+            return str(msg)
+    elif isinstance(err, str) and err:
+        return err
+    return default
+
+
+def _format_permission_preview(name: str, raw_in: object) -> str:
+    """Format full tool arguments for permission prompts, keeping head and tail if truncated."""
+    if name == "run_command" and isinstance(raw_in, dict) and raw_in.get("CommandLine"):
+        cmd_line = str(raw_in["CommandLine"])
+        extras = {
+            k: v for k, v in raw_in.items()
+            if k != "CommandLine" and v not in (None, "", [], {})
+        }
+        preview = f"{cmd_line}\n{json.dumps(extras, ensure_ascii=False, indent=2)}" if extras else cmd_line
+    elif raw_in:
+        preview = json.dumps(raw_in, ensure_ascii=False, indent=2)
+    else:
+        return ""
+    if len(preview) > _MAX_PERMISSION_PREVIEW:
+        half = _MAX_PERMISSION_PREVIEW // 2
+        omitted = len(preview) - _MAX_PERMISSION_PREVIEW
+        return f"{preview[:half]}\n… [TRUNCATED {omitted} chars — review carefully] …\n{preview[-half:]}"
+    return preview
+
+
+def _sanitize_stderr_line(line: str, max_chars: int = _MAX_STDERR_CHARS) -> str:
+    """Redact common credentials/tokens and bound stderr line length before logging."""
+    redacted = _AUTH_SCHEME_RE.sub(r"\1 [REDACTED]", line)
+    redacted = _KNOWN_TOKEN_RE.sub("[REDACTED]", redacted)
+    redacted = _KV_SECRET_RE.sub(r"\1\2\3[REDACTED]\3", redacted)
+    if len(redacted) > max_chars:
+        return redacted[:max_chars] + "… [truncated]"
+    return redacted
 
 
 def apply_persona_prefix(text: str, enabled: bool, persona_prompt: str) -> str:
@@ -240,9 +295,13 @@ class AcpClient(QObject):
 
     def _ensure_connected(self) -> None:
         with self._connect_lock:
+            with self._state_lock:
+                connect_gen = self._connect_gen
+                cur_proc = self.proc
+                cur_sid = self.session_id
             if self._stop_event.is_set():
                 raise RuntimeError("ACP client is shutting down.")
-            if self.proc is not None and self.proc.poll() is None and self.session_id:
+            if cur_proc is not None and cur_proc.poll() is None and cur_sid:
                 return
             self._terminate_proc()
             provider = self.active_provider()
@@ -258,10 +317,13 @@ class AcpClient(QObject):
             if not Path(cwd).is_dir():
                 cwd = str(Path.home())
 
-            self._stopping = False
-            self.session_id = None
-            self._model_config_id = None
-            self._mode_config_id = None
+            with self._state_lock:
+                if self._stop_event.is_set() or self._connect_gen != connect_gen:
+                    raise RuntimeError("ACP provider switched.")
+                self._stopping = False
+                self.session_id = None
+                self._model_config_id = None
+                self._mode_config_id = None
             self._clear_permissions()
             env = os.environ.copy()
             env["NPM_CONFIG_UPDATE_NOTIFIER"] = "false"
@@ -280,10 +342,19 @@ class AcpClient(QObject):
             }
             if IS_WINDOWS:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            self.proc = subprocess.Popen(cmd, **popen_kwargs)
-            log.info("Started %s ACP (pid=%s)", provider.id, self.proc.pid)
-            threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True).start()
-            threading.Thread(target=self._stderr_loop, args=(self.proc,), daemon=True).start()
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+            with self._state_lock:
+                if self._stop_event.is_set() or self._connect_gen != connect_gen:
+                    aborted = True
+                else:
+                    self.proc = proc
+                    aborted = False
+            if aborted:
+                self._terminate_proc(target=proc)
+                raise RuntimeError("ACP provider switched.")
+            log.info("Started %s ACP (pid=%s)", provider.id, proc.pid)
+            threading.Thread(target=self._reader_loop, args=(proc,), daemon=True).start()
+            threading.Thread(target=self._stderr_loop, args=(proc,), daemon=True).start()
 
             init_timeout = 60.0 if Path(cmd[0]).stem.lower() == "npx" else 20.0
             try:
@@ -295,46 +366,68 @@ class AcpClient(QObject):
                         "clientInfo": {"name": APP_ID, "version": __version__},
                     },
                     timeout=init_timeout,
+                    proc=proc,
                 )
                 if "error" in init:
-                    raise RuntimeError(init["error"].get("message", "Initialize failed"))
+                    raise RuntimeError(_rpc_error_message(init, "Initialize failed"))
 
-                init_res = init.get("result") or {}
-                self.capabilities = _parse_capabilities(init_res.get("agentCapabilities"))
-                self.capabilities_changed.emit(dict(self.capabilities))
+                init_res = init.get("result")
+                caps = _parse_capabilities(init_res.get("agentCapabilities") if isinstance(init_res, dict) else None)
+                with self._state_lock:
+                    if self._stop_event.is_set() or self._connect_gen != connect_gen:
+                        raise RuntimeError("ACP provider switched.")
+                    self.capabilities = caps
+                self.capabilities_changed.emit(dict(caps))
 
-                sess = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
+                sess = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0, proc=proc)
                 if "error" in sess:
-                    raise RuntimeError(sess["error"].get("message", "session/new failed"))
-                res = sess.get("result") or {}
+                    raise RuntimeError(_rpc_error_message(sess, "session/new failed"))
+                raw_res = sess.get("result")
+                res = raw_res if isinstance(raw_res, dict) else {}
+                with self._state_lock:
+                    if self._stop_event.is_set() or self._connect_gen != connect_gen:
+                        raise RuntimeError("ACP provider switched.")
                 self._apply_session_meta(res)
-                self._apply_saved_prefs()
+                self._apply_saved_prefs(proc=proc)
+                with self._state_lock:
+                    if self._stop_event.is_set() or self._connect_gen != connect_gen:
+                        raise RuntimeError("ACP provider switched.")
+                    models = list(self.available_models)
+                    cur_model = self.current_model_id
+                    modes = list(self.available_modes)
+                    cur_mode = self.current_mode_id
             except Exception:
-                self._terminate_proc()
+                self._terminate_proc(target=proc)
                 raise
-            log.info("ACP session ready (provider=%s, models=%d, modes=%d)", provider.id, len(self.available_models), len(self.available_modes))
-            self.ready.emit(
-                self.available_models,
-                self.current_model_id,
-                self.available_modes,
-                self.current_mode_id,
-            )
+            log.info("ACP session ready (provider=%s, models=%d, modes=%d)", provider.id, len(models), len(modes))
+            self.ready.emit(models, cur_model, modes, cur_mode)
 
-    def _apply_session_meta(self, res: dict) -> None:
+    def _apply_session_meta(self, res: object) -> None:
+        if not isinstance(res, dict):
+            return
         if res.get("sessionId"):
-            self.session_id = res.get("sessionId")
-        models_info = res.get("models") or {}
-        if models_info.get("availableModels"):
-            self.available_models = models_info["availableModels"]
-            self._model_config_id = None
+            with self._state_lock:
+                self.session_id = str(res.get("sessionId"))
+        raw_models = res.get("models")
+        models_info = raw_models if isinstance(raw_models, dict) else {}
+        avail_models = models_info.get("availableModels")
+        if isinstance(avail_models, list) and avail_models:
+            clean_models = [m for m in avail_models if isinstance(m, dict)]
+            if clean_models:
+                self.available_models = clean_models
+                self._model_config_id = None
         if models_info.get("currentModelId"):
-            self.current_model_id = models_info["currentModelId"]
-        modes_info = res.get("modes") or {}
-        if modes_info.get("availableModes"):
-            self.available_modes = modes_info["availableModes"]
-            self._mode_config_id = None
+            self.current_model_id = str(models_info["currentModelId"])
+        raw_modes = res.get("modes")
+        modes_info = raw_modes if isinstance(raw_modes, dict) else {}
+        avail_modes = modes_info.get("availableModes")
+        if isinstance(avail_modes, list) and avail_modes:
+            clean_modes = [m for m in avail_modes if isinstance(m, dict)]
+            if clean_modes:
+                self.available_modes = clean_modes
+                self._mode_config_id = None
         if modes_info.get("currentModeId"):
-            self.current_mode_id = modes_info["currentModeId"]
+            self.current_mode_id = str(modes_info["currentModeId"])
 
         config_opts = res.get("configOptions")
         if isinstance(config_opts, list):
@@ -359,43 +452,47 @@ class AcpClient(QObject):
                         if cur_val is not None:
                             self.current_mode_id = str(cur_val)
 
-    def _set_model_rpc(self, model_id: str) -> dict:
+    def _set_model_rpc(self, model_id: str, *, proc: subprocess.Popen | None = None) -> dict:
         if self._model_config_id:
             return self._rpc(
                 "session/set_config_option",
                 {"sessionId": self.session_id, "configId": self._model_config_id, "value": model_id},
                 timeout=15.0,
+                proc=proc,
             )
-        return self._rpc("session/set_model", {"sessionId": self.session_id, "modelId": model_id}, timeout=15.0)
+        return self._rpc("session/set_model", {"sessionId": self.session_id, "modelId": model_id}, timeout=15.0, proc=proc)
 
-    def _set_mode_rpc(self, mode_id: str) -> dict:
+    def _set_mode_rpc(self, mode_id: str, *, proc: subprocess.Popen | None = None) -> dict:
         if self._mode_config_id:
             return self._rpc(
                 "session/set_config_option",
                 {"sessionId": self.session_id, "configId": self._mode_config_id, "value": mode_id},
                 timeout=15.0,
+                proc=proc,
             )
-        return self._rpc("session/set_mode", {"sessionId": self.session_id, "modeId": mode_id}, timeout=15.0)
+        return self._rpc("session/set_mode", {"sessionId": self.session_id, "modeId": mode_id}, timeout=15.0, proc=proc)
 
-    def _apply_saved_prefs(self) -> None:
+    def _apply_saved_prefs(self, *, proc: subprocess.Popen | None = None) -> None:
         if not self.session_id:
             return
         wanted_model = self._saved_pref("model")
         model_ids = {m.get("modelId") for m in self.available_models}
         if wanted_model and wanted_model in model_ids and wanted_model != self.current_model_id:
-            r = self._set_model_rpc(wanted_model)
+            r = self._set_model_rpc(wanted_model, proc=proc)
             if "error" not in r:
                 self.current_model_id = wanted_model
 
         wanted_mode = self._saved_pref("mode")
         mode_ids = {m.get("id") for m in self.available_modes}
         if wanted_mode and wanted_mode in mode_ids and wanted_mode != self.current_mode_id:
-            r = self._set_mode_rpc(wanted_mode)
+            r = self._set_mode_rpc(wanted_mode, proc=proc)
             if "error" not in r:
                 self.current_mode_id = wanted_mode
 
-    def _send_json(self, obj: dict) -> None:
-        proc = self.proc
+    def _send_json(self, obj: dict, *, proc: subprocess.Popen | None = None) -> None:
+        if proc is None:
+            with self._state_lock:
+                proc = self.proc
         if proc is None or proc.stdin is None:
             raise RuntimeError("ACP process is not running.")
         line = json.dumps(obj, ensure_ascii=False) + "\n"
@@ -403,7 +500,14 @@ class AcpClient(QObject):
             proc.stdin.write(line)
             proc.stdin.flush()
 
-    def _rpc(self, method: str, params: dict, timeout: float | None = 25.0) -> dict:
+    def _rpc(
+        self,
+        method: str,
+        params: dict,
+        timeout: float | None = 25.0,
+        *,
+        proc: subprocess.Popen | None = None,
+    ) -> dict:
         ev = threading.Event()
         box: dict = {}
         with self._rpc_lock:
@@ -411,7 +515,7 @@ class AcpClient(QObject):
             self._next_id += 1
             self._pending_rpc[req_id] = (ev, box)
         try:
-            self._send_json({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
+            self._send_json({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params}, proc=proc)
             if not ev.wait(timeout):
                 raise TimeoutError(f"Timed out waiting for ACP agent ({method})")
             return box.get("msg") or {"error": {"message": "Empty response from ACP agent"}}
@@ -431,6 +535,9 @@ class AcpClient(QObject):
         assert proc.stdout is not None
         try:
             for raw in proc.stdout:
+                with self._state_lock:
+                    if self.proc is not proc:
+                        break
                 line = raw.strip()
                 if not line:
                     continue
@@ -439,22 +546,41 @@ class AcpClient(QObject):
                 except Exception as e:
                     log_error(f"ACP invalid JSON: {e} (len={len(line)})")
                     continue
+                if not isinstance(msg, dict):
+                    log_error(f"ACP non-object JSON message ignored (type={type(msg).__name__})")
+                    continue
                 if "id" in msg and "method" not in msg:
+                    msg_id = msg.get("id")
+                    if not _is_valid_rpc_id(msg_id):
+                        log_error(f"ACP invalid response id ignored (type={type(msg_id).__name__})")
+                        continue
                     with self._rpc_lock:
-                        waiter = self._pending_rpc.get(msg["id"])
-                    if waiter:
-                        waiter[1]["msg"] = msg
-                        waiter[0].set()
+                        waiter = self._pending_rpc.get(msg_id)
+                        if waiter:
+                            waiter[1]["msg"] = msg
+                            ev = waiter[0]
+                        else:
+                            ev = None
+                    if ev is not None:
+                        ev.set()
                 elif "method" in msg:
-                    self._handle_incoming(msg)
+                    try:
+                        self._handle_incoming(msg, proc)
+                    except Exception as e:
+                        log_error(f"ACP message handling error: {e}")
         except Exception as e:
             log_error(f"ACP reader error: {e}")
         finally:
-            self._wake_all_pending("Connection to ACP agent closed.")
-            self._clear_permissions()
-            if not self._stopping:
-                log.warning("ACP agent exited unexpectedly (returncode=%s)", proc.poll())
-                self.session_id = None
+            with self._state_lock:
+                is_current = self.proc is proc
+                if is_current:
+                    self.proc = None
+                    self.session_id = None
+            if is_current:
+                self._wake_all_pending("Connection to ACP agent closed.")
+                self._clear_permissions()
+                if not self._stopping:
+                    log.warning("ACP agent exited unexpectedly (returncode=%s)", proc.poll())
 
     def _stderr_loop(self, proc: subprocess.Popen) -> None:
         assert proc.stderr is not None
@@ -462,30 +588,31 @@ class AcpClient(QObject):
             for raw in proc.stderr:
                 line = raw.strip()
                 if line:
-                    log_error(f"ACP stderr: {line}")
+                    log_error(f"ACP stderr: {_sanitize_stderr_line(line)}")
         except Exception:
             pass
 
-    def _handle_incoming(self, msg: dict) -> None:
+    def _handle_incoming(self, msg: dict, proc: subprocess.Popen | None = None) -> None:
         method = msg.get("method")
-        params = msg.get("params") or {}
+        if not isinstance(method, str):
+            return
+        raw_params = msg.get("params")
+        params = raw_params if isinstance(raw_params, dict) else {}
 
         if method == "session/request_permission":
-            raw_id = msg["id"]
-            tc = params.get("toolCall") or {}
-            name = tc.get("name") or "tool"
-            title = tc.get("title") or ""
-            raw_in = tc.get("rawInput") or tc.get("args") or {}
-            options = params.get("options") or []
-            if name == "run_command" and isinstance(raw_in, dict) and raw_in.get("CommandLine"):
-                preview = str(raw_in["CommandLine"])
-            elif raw_in:
-                preview = json.dumps(raw_in, ensure_ascii=False, indent=2)
-                if len(preview) > _MAX_PERMISSION_PREVIEW:
-                    omitted = len(preview) - _MAX_PERMISSION_PREVIEW
-                    preview = preview[:_MAX_PERMISSION_PREVIEW] + f"\n… [truncated {omitted} chars]"
-            else:
-                preview = ""
+            raw_id = msg.get("id")
+            if not _is_valid_rpc_id(raw_id):
+                log_error(f"ACP invalid permission id ignored (type={type(raw_id).__name__})")
+                return
+            tc = params.get("toolCall")
+            if not isinstance(tc, dict):
+                tc = {}
+            name = str(tc.get("name") or "tool")
+            title = str(tc.get("title") or "")
+            raw_in = tc.get("rawInput") if tc.get("rawInput") is not None else tc.get("args")
+            raw_opts = params.get("options")
+            options = [o for o in raw_opts if isinstance(o, dict)] if isinstance(raw_opts, list) else []
+            preview = _format_permission_preview(name, raw_in)
             with self._state_lock:
                 self._open_permissions.add(raw_id)
             self.stream_end.emit()
@@ -493,13 +620,29 @@ class AcpClient(QObject):
             return
 
         if method != "session/update":
+            if "id" in msg and _is_valid_rpc_id(msg.get("id")):
+                try:
+                    self._send_json(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": msg["id"],
+                            "error": {"code": -32601, "message": f"Method not found: {method}"},
+                        },
+                        proc=proc,
+                    )
+                except Exception as e:
+                    log_error(f"ACP unsupported method reply error ({method}): {e}")
             return
 
-        upd = params.get("update") or {}
+        upd = params.get("update")
+        if not isinstance(upd, dict):
+            return
         kind = upd.get("sessionUpdate", "")
 
         if kind == "agent_message_chunk":
-            text = (upd.get("content") or {}).get("text", "")
+            content = upd.get("content")
+            raw_text = content.get("text", "") if isinstance(content, dict) else ""
+            text = raw_text if isinstance(raw_text, str) else ""
             if text:
                 with self._state_lock:
                     if self._running:
@@ -508,17 +651,19 @@ class AcpClient(QObject):
         elif kind == "agent_thought_chunk":
             self.status_hint.emit("thinking…")
         elif kind == "user_message_chunk":
-            text = strip_persona_prefix((upd.get("content") or {}).get("text", ""))
+            content = upd.get("content")
+            raw_text = content.get("text", "") if isinstance(content, dict) else ""
+            text = strip_persona_prefix(raw_text) if isinstance(raw_text, str) else ""
             if text:
                 self.stream_end.emit()
                 self.user_replay.emit(text)
         elif kind in ("tool_call", "tool_call_update"):
-            status = upd.get("status") or ""
+            status = str(upd.get("status") or "")
             if status in ("pending", "in_progress"):
                 self.stream_end.emit()
-            tid = upd.get("toolCallId") or ""
-            name = upd.get("name") or "tool"
-            title = upd.get("title") or ""
+            tid = str(upd.get("toolCallId") or "")
+            name = str(upd.get("name") or "tool")
+            title = str(upd.get("title") or "")
             raw_out = upd.get("rawOutput")
             if isinstance(raw_out, (dict, list)):
                 out_str = json.dumps(raw_out, ensure_ascii=False)
@@ -531,7 +676,7 @@ class AcpClient(QObject):
             self.tool_event.emit(tid, name, title, status, out_str)
         elif kind == "current_mode_update":
             mode_id = upd.get("currentModeId")
-            if mode_id:
+            if isinstance(mode_id, str) and mode_id:
                 self.current_mode_id = mode_id
                 self.ready.emit(
                     self.available_models,
@@ -564,7 +709,7 @@ class AcpClient(QObject):
             resp = self._rpc("session/prompt", {"sessionId": self.session_id, "prompt": prompt}, timeout=None)
             self.stream_end.emit()
             if "error" in resp:
-                msg = resp["error"].get("message", "Prompt execution failed")
+                msg = _rpc_error_message(resp, "Prompt execution failed")
                 log_error(f"ACP prompt error: {msg}")
                 self.error_message.emit(msg)
             else:
@@ -595,13 +740,18 @@ class AcpClient(QObject):
     def cancel(self) -> None:
         with self._state_lock:
             pending = list(self._open_permissions)
+            sid = self.session_id
+            proc = self.proc
         for pid in pending:
             self.reply_permission(pid, None)
         if pending:
             self.permissions_cleared.emit()
-        if self.session_id and self.proc and self.proc.poll() is None:
+        if sid and proc and proc.poll() is None:
             try:
-                self._send_json({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session_id}})
+                self._send_json(
+                    {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}},
+                    proc=proc,
+                )
             except Exception as e:
                 log_error(f"cancel error: {e}")
 
@@ -611,7 +761,7 @@ class AcpClient(QObject):
                 self._ensure_connected()
                 r = self._set_model_rpc(model_id)
                 if "error" in r:
-                    self.error_message.emit(r["error"].get("message", "Failed to switch model"))
+                    self.error_message.emit(_rpc_error_message(r, "Failed to switch model"))
                     return
                 self._persist_pref("model", model_id)
                 self.current_model_id = model_id
@@ -637,7 +787,7 @@ class AcpClient(QObject):
                 self._ensure_connected()
                 r = self._set_mode_rpc(mode_id)
                 if "error" in r:
-                    self.error_message.emit(r["error"].get("message", "Failed to switch mode"))
+                    self.error_message.emit(_rpc_error_message(r, "Failed to switch mode"))
                     return
                 self._persist_pref("mode", mode_id)
                 self.current_mode_id = mode_id
@@ -649,27 +799,34 @@ class AcpClient(QObject):
         threading.Thread(target=work, daemon=True).start()
 
     def switch_provider(self, provider_id: str) -> bool:
-        if self.running:
-            return False
         with self._state_lock:
+            if self._running:
+                return False
             self.provider_id = provider_id
             self.cfg["provider"] = provider_id
             self._connect_gen += 1
+            old_proc = self.proc
+            self.proc = None
+            self.session_id = None
+            self.available_models = []
+            self.available_modes = []
+            self.current_model_id = self._saved_pref("model")
+            self.current_mode_id = self._saved_pref("mode", "auto")
+            self._model_config_id = None
+            self._mode_config_id = None
+            self.capabilities = {"images": True, "history": True}
+            cur_model = self.current_model_id
+            cur_mode = self.current_mode_id
+            caps = dict(self.capabilities)
         update_config({"provider": provider_id})
         self._clear_permissions()
-        self._terminate_proc()
-        self.session_id = None
-        self.available_models = []
-        self.available_modes = []
-        self.current_model_id = self._saved_pref("model")
-        self.current_mode_id = self._saved_pref("mode", "auto")
-        self._model_config_id = None
-        self._mode_config_id = None
-        self.capabilities = {"images": True, "history": True}
+        self._wake_all_pending("Switching ACP provider.")
+        if old_proc is not None:
+            self._terminate_proc(target=old_proc)
         provider = self.active_provider()
         self.provider_changed.emit(provider.id, provider.name)
-        self.capabilities_changed.emit(dict(self.capabilities))
-        self.ready.emit([], self.current_model_id, [], self.current_mode_id)
+        self.capabilities_changed.emit(caps)
+        self.ready.emit([], cur_model, [], cur_mode)
         self.connect_async()
         return True
 
@@ -685,7 +842,7 @@ class AcpClient(QObject):
                     cwd = self.cfg.get("cwd") or str(Path.home())
                 r = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
                 if "error" in r:
-                    self.error_message.emit(r["error"].get("message", "Failed to create chat"))
+                    self.error_message.emit(_rpc_error_message(r, "Failed to create chat"))
                     return
                 self._apply_session_meta(r.get("result") or {})
                 self._apply_saved_prefs()
@@ -702,10 +859,12 @@ class AcpClient(QObject):
                 self._ensure_connected()
                 r = self._rpc("session/list", {}, timeout=15.0)
                 if "error" in r:
-                    self.error_message.emit(r["error"].get("message", "Failed to load history"))
+                    self.error_message.emit(_rpc_error_message(r, "Failed to load history"))
                     self.sessions_failed.emit()
                     return
-                sessions = (r.get("result") or {}).get("sessions") or []
+                res = r.get("result")
+                raw_sessions = res.get("sessions") if isinstance(res, dict) else None
+                sessions = [s for s in raw_sessions if isinstance(s, dict)] if isinstance(raw_sessions, list) else []
                 self.sessions_loaded.emit(sessions[:15])
             except Exception as e:
                 self.error_message.emit(str(e))
@@ -731,7 +890,7 @@ class AcpClient(QObject):
                 )
                 self.stream_end.emit()
                 if "error" in r:
-                    self.error_message.emit(r["error"].get("message", "Failed to open chat"))
+                    self.error_message.emit(_rpc_error_message(r, "Failed to open chat"))
                     return
                 self._apply_session_meta(r.get("result") or {})
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
@@ -741,9 +900,23 @@ class AcpClient(QObject):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _terminate_proc(self) -> None:
-        proc = self.proc
-        self.proc = None
+    def _terminate_proc(self, target: subprocess.Popen | None = None) -> None:
+        with self._state_lock:
+            if target is None:
+                proc = self.proc
+                self.proc = None
+                self.session_id = None
+                wake = proc is not None
+            else:
+                proc = target
+                if self.proc is target:
+                    self.proc = None
+                    self.session_id = None
+                    wake = True
+                else:
+                    wake = False
+        if wake:
+            self._wake_all_pending("Connection to ACP agent closed.")
         if proc is not None and proc.poll() is None:
             try:
                 log.info("Stopping ACP agent (pid=%s)", proc.pid)
@@ -753,6 +926,7 @@ class AcpClient(QObject):
                 try:
                     log.warning("Force-killing ACP agent (pid=%s)", proc.pid)
                     proc.kill()
+                    proc.wait(timeout=1)
                 except Exception:
                     pass
 

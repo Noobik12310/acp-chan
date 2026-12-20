@@ -234,7 +234,7 @@ class WindowsBackend(PlatformBackend):
         branch = str(app.cfg.get("update_branch") or "main")
         self._tray_autoupdate_act = QAction(f"Auto-update ({branch})", menu)
         self._tray_autoupdate_act.setCheckable(True)
-        self._tray_autoupdate_act.setChecked(bool(app.cfg.get("auto_update", True)))
+        self._tray_autoupdate_act.setChecked(bool(app.cfg.get("auto_update", False)))
         self._tray_autoupdate_act.toggled.connect(app.set_auto_update)
         menu.addAction(self._tray_autoupdate_act)
 

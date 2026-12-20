@@ -95,3 +95,36 @@ def test_load_config_migrates_legacy_agy_chan_config(monkeypatch, tmp_path: Path
     assert loaded["mascot"] == "codex"
     assert loaded["mode"] == "ask"
     assert new_file.is_file()
+
+
+def test_default_config_disables_auto_update_and_lock_file_prefers_runtime_dir(tmp_path: Path):
+    assert config.DEFAULT_CONFIG["auto_update"] is False
+    if not IS_WINDOWS:
+        rt = tmp_path / "runtime"
+        rt.mkdir()
+        cfg_dir = tmp_path / "cfg"
+        assert (
+            config._default_lock_file(is_windows=False, server_name="srv", config_dir=cfg_dir, runtime_dir=str(rt))
+            == rt / "srv.lock"
+        )
+        assert (
+            config._default_lock_file(is_windows=False, server_name="srv", config_dir=cfg_dir, runtime_dir="")
+            == cfg_dir / "srv.lock"
+        )
+
+
+def test_update_config_preserves_and_backs_up_corrupt_config(monkeypatch, tmp_path: Path):
+    cfg_file, _ = _patch_paths(monkeypatch, tmp_path)
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    raw = '{"cwd": "/home/me/proj", "custom_agents": [{"id":"x"}],}'
+    cfg_file.write_text(raw, encoding="utf-8")
+
+    updated = config.update_config({"mascot": "claude"})
+    assert updated["mascot"] == "claude"
+    assert cfg_file.read_text(encoding="utf-8") == raw
+
+    bak = cfg_file.with_name("config.json.bak")
+    assert bak.is_file()
+    assert bak.read_text(encoding="utf-8") == raw
+    if not IS_WINDOWS:
+        assert stat.S_IMODE(bak.stat().st_mode) == 0o600

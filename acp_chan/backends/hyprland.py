@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -146,15 +147,24 @@ class _PopupWindowDrag:
         self._owner = owner
         self._press: QPoint | None = None
         self._origin: tuple[int, int, int, int] | None = None
+        self._last_move_ts = 0.0
+        self._last_cur: tuple[int, int] | None = None
 
     def start(self, pos: QPoint) -> None:
         self._press = pos
         self._origin = None
+        self._last_move_ts = 0.0
+        self._last_cur = None
 
     def move(self, pos: QPoint) -> None:
         if self._origin is not None:
+            now = time.monotonic()
+            if now - self._last_move_ts < 0.016:
+                return
+            self._last_move_ts = now
             cur = _hypr_cursorpos()
-            if cur is not None:
+            if cur is not None and cur != self._last_cur:
+                self._last_cur = cur
                 wx, wy, cx0, cy0 = self._origin
                 _hypr_move_window(self._owner.windowTitle(), wx + cur[0] - cx0, wy + cur[1] - cy0)
             return
@@ -165,6 +175,8 @@ class _PopupWindowDrag:
             cur_xy = _hypr_cursorpos()
             if win_xy is not None and cur_xy is not None:
                 self._origin = (win_xy[0], win_xy[1], cur_xy[0], cur_xy[1])
+                self._last_cur = cur_xy
+                self._last_move_ts = time.monotonic()
             else:
                 wh = self._owner.windowHandle()
                 if wh is not None:
@@ -175,6 +187,8 @@ class _PopupWindowDrag:
         was_click = self._press is not None and self._origin is None
         self._press = None
         self._origin = None
+        self._last_move_ts = 0.0
+        self._last_cur = None
         return was_click
 
 

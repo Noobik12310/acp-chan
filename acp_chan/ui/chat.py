@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSizeGrip,
@@ -58,6 +59,7 @@ class ChatWindow(QWidget):
 
     PERMISSION_CLICK_GUARD_MS = 350
     STREAM_RENDER_INTERVAL_MS = 40
+    MAX_MESSAGES = 400
     HYPR_DEFAULT_SIZE = (270, 355)
     WIN_DEFAULT_SIZE = (270, 463)
 
@@ -83,6 +85,7 @@ class ChatWindow(QWidget):
         self._supports_history = True
         self._mascot_packs: list[MascotPack] = []
         self._status_override = f"{client.active_provider().name}…"
+        self._stick_to_bottom = True
 
         self.setObjectName("chat")
         self.setWindowTitle("ACP-chan Chat")
@@ -207,8 +210,9 @@ class ChatWindow(QWidget):
         self.msgs.addStretch()
         self.scroll.setWidget(box)
         self.scroll.viewport_resized.connect(self._reflow_messages)
-        self.scroll.verticalScrollBar().rangeChanged.connect(
-            lambda _a, b: self.scroll.verticalScrollBar().setValue(b))
+        vbar = self.scroll.verticalScrollBar()
+        vbar.valueChanged.connect(self._on_scroll_value_changed)
+        vbar.rangeChanged.connect(self._on_scroll_range_changed)
         card_layout.addWidget(self.scroll, 1)
 
         # compact input bar
@@ -279,6 +283,54 @@ class ChatWindow(QWidget):
             if code is not None:
                 code.sync_size(max(80, card_max - 20))
 
+    def _on_scroll_value_changed(self, value: int) -> None:
+        vbar = self.scroll.verticalScrollBar()
+        self._stick_to_bottom = (vbar.maximum() - value) <= 24
+
+    def _on_scroll_range_changed(self, _min_val: int, max_val: int) -> None:
+        if self._stick_to_bottom:
+            self.scroll.verticalScrollBar().setValue(max_val)
+
+    def _prune_old_messages(self) -> None:
+        while self.msgs.count() - 1 > self.MAX_MESSAGES:
+            remove_idx: int | None = None
+            for idx in range(1, self.msgs.count()):
+                item = self.msgs.itemAt(idx)
+                lay = item.layout() if item is not None else None
+                widgets: list[QWidget] = []
+                if lay is not None:
+                    for j in range(lay.count()):
+                        w = lay.itemAt(j).widget()
+                        if w is not None:
+                            widgets.append(w)
+                elif item is not None and item.widget() is not None:
+                    widgets.append(item.widget())
+                if any(w is self._stream_lbl or w.property("_perm_resolved") is False for w in widgets):
+                    continue
+                remove_idx = idx
+                break
+            if remove_idx is None:
+                break
+            item = self.msgs.takeAt(remove_idx)
+            removed_widgets: set[QWidget] = set()
+            lay = item.layout()
+            if lay is not None:
+                while lay.count():
+                    child = lay.takeAt(0)
+                    w = child.widget()
+                    if w is not None:
+                        removed_widgets.add(w)
+                        w.deleteLater()
+                lay.deleteLater()
+            elif item.widget() is not None:
+                w = item.widget()
+                removed_widgets.add(w)
+                w.deleteLater()
+            if removed_widgets:
+                self._bubbles = [(v, k) for v, k in self._bubbles if v not in removed_widgets]
+                self._cards = [(c, code) for c, code in self._cards if c not in removed_widgets]
+                self._tool_widgets = {tid: v for tid, v in self._tool_widgets.items() if v not in removed_widgets}
+
     def _add_row(self, w: QWidget, align_right=False, compact=False):
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -291,6 +343,7 @@ class ChatWindow(QWidget):
         else:
             row.addWidget(w)
         self.msgs.insertLayout(self.msgs.count(), row)
+        self._prune_old_messages()
 
     def add_message(self, kind: str, text: str) -> MessageView:
         view = MessageView(kind, text)
@@ -304,6 +357,7 @@ class ChatWindow(QWidget):
         self._stream_lbl = None
         self._stream_buf = ""
         self._stream_dirty = False
+        self._stick_to_bottom = True
         self._on_permissions_cleared()
         self._tool_widgets.clear()
         self._bubbles.clear()
@@ -423,6 +477,7 @@ class ChatWindow(QWidget):
         vw = self._viewport_w()
         card_max = max(120, vw - 14)
         card = QFrame(objectName="card")
+        card.setProperty("_perm_resolved", False)
         card.setMinimumWidth(0)
         card.setMaximumWidth(card_max)
         v = QVBoxLayout(card)
@@ -430,6 +485,7 @@ class ChatWindow(QWidget):
         v.setSpacing(5)
         head = f"⚡ Permission request: {name}" + (f" — {title}" if title and title != preview else "")
         lbl = QLabel(head)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setWordWrap(True)
         lbl.setMinimumWidth(0)
         v.addWidget(lbl)
@@ -443,11 +499,7 @@ class ChatWindow(QWidget):
         h = QHBoxLayout()
         h.addStretch()
         buttons: list[QPushButton] = []
-        if not options:
-            options = [
-                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
-            ]
+        valid_options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
 
         resolved = False
 
@@ -456,15 +508,17 @@ class ChatWindow(QWidget):
             if resolved:
                 return
             resolved = True
+            card.setProperty("_perm_resolved", True)
             for b in buttons:
                 b.setEnabled(False)
             lbl.setText(f"{head} (cancelled)")
 
-        def choose(clicked_btn: QPushButton, opt_id: str, chosen_text: str) -> None:
+        def choose(clicked_btn: QPushButton, opt_id: str | None, chosen_text: str) -> None:
             nonlocal resolved
             if resolved:
                 return
             resolved = True
+            card.setProperty("_perm_resolved", True)
             for b in buttons:
                 b.setEnabled(False)
             if self.client.reply_permission(raw_id, opt_id):
@@ -473,19 +527,28 @@ class ChatWindow(QWidget):
                 clicked_btn.setText(f"{chosen_text} (expired)")
             self.permission_answered.emit()
 
-        for opt in options:
-            oid = opt.get("optionId", "")
-            okind = opt.get("kind", "")
-            text = opt.get("name") or oid
-            obj_name = "send" if "allow" in okind else ("danger" if "reject" in okind else "")
-            btn = QPushButton(text)
-            if obj_name:
-                btn.setObjectName(obj_name)
+        if not valid_options:
+            cancel_btn = QPushButton("Cancel")
+            cancel_btn.setObjectName("danger")
             if self.PERMISSION_CLICK_GUARD_MS > 0:
-                btn.setEnabled(False)
-            btn.clicked.connect(lambda _=False, b=btn, o=oid, lb=text: choose(b, o, lb))
-            buttons.append(btn)
-            h.addWidget(btn)
+                cancel_btn.setEnabled(False)
+            cancel_btn.clicked.connect(lambda _=False, b=cancel_btn: choose(b, None, "Cancel"))
+            buttons.append(cancel_btn)
+            h.addWidget(cancel_btn)
+        else:
+            for opt in valid_options:
+                oid = str(opt.get("optionId") or "")
+                okind = str(opt.get("kind") or "")
+                text = str(opt.get("name") or oid or "Option")
+                obj_name = "send" if "allow" in okind else ("danger" if "reject" in okind else "")
+                btn = QPushButton(text)
+                if obj_name:
+                    btn.setObjectName(obj_name)
+                if self.PERMISSION_CLICK_GUARD_MS > 0:
+                    btn.setEnabled(False)
+                btn.clicked.connect(lambda _=False, b=btn, o=oid, lb=text: choose(b, o, lb))
+                buttons.append(btn)
+                h.addWidget(btn)
         v.addLayout(h)
 
         self._pending_permissions.append(mark_cancelled)
@@ -587,14 +650,35 @@ class ChatWindow(QWidget):
         finally:
             self._mascot_combo.blockSignals(False)
 
+    def _confirm_custom_pack_persona(self, pack: MascotPack) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Apply custom mascot persona?")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(
+            f"Custom mascot pack '{pack.name}' provides a prompt that will be prepended "
+            f"to every message sent to your AI agent.\n\n"
+            f"Only apply prompts you trust:\n\n{pack.default_persona.strip()}"
+        )
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
+
     def _on_mascot_combo_changed(self, _index: int) -> None:
+        mid = str(self._mascot_combo.currentData() or self.cfg.get("mascot") or "agy")
+        pack = get_mascot_pack(mid, self._mascot_packs or None)
         cur_text = self._persona_edit.toPlainText()
-        if is_default_persona_prompt(cur_text, self._mascot_packs or None):
+        if pack.builtin and is_default_persona_prompt(cur_text, self._mascot_packs or None):
             self._reset_persona_default()
 
     def _reset_persona_default(self) -> None:
         mid = str(self._mascot_combo.currentData() or self.cfg.get("mascot") or "agy")
         pack = get_mascot_pack(mid, self._mascot_packs or None)
+        if not pack.builtin and pack.default_persona.strip():
+            if not self._confirm_custom_pack_persona(pack):
+                return
+            self._persona_edit.setPlainText(pack.default_persona)
+            return
         self._persona_edit.setPlainText(pack.default_persona or DEFAULT_PERSONA)
 
     def _sync_persona_ui(self) -> None:
@@ -649,12 +733,14 @@ class ChatWindow(QWidget):
             m.addAction(empty)
         else:
             for s in sessions:
-                sid = s.get("sessionId", "")
-                title = (s.get("title") or sid[:8] or "Chat").strip()
+                if not isinstance(s, dict):
+                    continue
+                sid = str(s.get("sessionId") or "")
+                title = str(s.get("title") or sid[:8] or "Chat").strip()
                 if len(title) > 46:
                     title = title[:46] + "…"
                 mark = "✓ " if sid == self.client.session_id else "   "
-                cwd = s.get("cwd", "")
+                cwd = str(s.get("cwd") or "")
                 act = QAction(f"{mark}{title}", m)
                 act.triggered.connect(lambda _=False, i=sid, c=cwd: self._open_session(i, c))
                 m.addAction(act)
@@ -685,6 +771,7 @@ class ChatWindow(QWidget):
             return
         self.peek_stage.clear_done()
         self.call_acknowledged.emit()
+        self._stick_to_bottom = True
         self.input.clear()
         shot = self.shot_btn.isChecked()
         self.shot_btn.setChecked(False)

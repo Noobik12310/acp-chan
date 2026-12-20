@@ -216,7 +216,9 @@ def apply_update(
             flags = _subprocess_flags()
             if flags:
                 kw["creationflags"] = flags
-            pip = subprocess.run([exe, "-m", "pip", "install", "--user", "-r", str(req_file)], **kw)
+            use_user = not (python_exe is None and sys.prefix != getattr(sys, "base_prefix", sys.prefix))
+            pip_cmd = [exe, "-m", "pip", "install", *(["--user"] if use_user else []), "-r", str(req_file)]
+            pip = subprocess.run(pip_cmd, **kw)
             if pip.returncode != 0:
                 log.warning("pip install after update failed: %s", pip.stderr.strip())
                 return False, "Updated repository, but pip install failed."
@@ -287,7 +289,7 @@ class AutoUpdater(QObject):
         self._startup_delay_ms = startup_delay_ms
         self._busy_lock = threading.Lock()
         self._busy = False
-        self._enabled = bool(cfg.get("auto_update", True))
+        self._enabled = bool(cfg.get("auto_update", False))
         self._branch = str(cfg.get("update_branch") or "main")
 
         self._startup_timer = QTimer(self)

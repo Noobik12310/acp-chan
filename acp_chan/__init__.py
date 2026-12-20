@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 APP_ID = "acp-chan"
-__version__ = "0.0.4"
+__version__ = "0.0.4a"
 IS_WINDOWS = sys.platform == "win32"
 ROOT_DIR = Path(__file__).resolve().parent.parent
 

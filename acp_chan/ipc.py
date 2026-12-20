@@ -22,7 +22,10 @@ class InstanceLock:
 
     def __init__(self, lock_path: Path | None = None):
         path = lock_path or config.LOCK_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent == config.CONFIG_DIR:
+            config._ensure_private_dir(path.parent)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = QLockFile(str(path))
         self._lock.setStaleLockTime(0)
 

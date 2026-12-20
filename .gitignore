@@ -12,3 +12,9 @@ build/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Custom user mascot packs dropped into mascots/ (keep built-in packs tracked)
+mascots/*/
+!mascots/claude/
+!mascots/codex/
+!mascots/deepseek/

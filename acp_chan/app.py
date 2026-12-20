@@ -104,7 +104,7 @@ class App:
             self.updater.apply_async(manual=False)
 
     def check_updates(self, *, manual: bool = True) -> None:
-        auto = bool(self.cfg.get("auto_update", True)) and not self.client.running
+        auto = bool(self.cfg.get("auto_update", False)) and not self.client.running
         self.updater.check_async(manual=manual, auto_apply=auto)
 
     def install_update(self) -> None:
@@ -120,7 +120,7 @@ class App:
         self.updater.set_enabled(enabled)
 
     def _on_update_check_finished(self, result: UpdateCheckResult, manual: bool) -> None:
-        if not manual and result.status == "update_available" and self.cfg.get("auto_update", True):
+        if not manual and result.status == "update_available" and self.cfg.get("auto_update", False):
             if self.client.running:
                 self._pending_auto_apply = True
             else:
@@ -175,7 +175,7 @@ class App:
         self.cfg["mascot"] = pack.id
         update_config({"mascot": pack.id})
         cur_prompt = str(self.cfg.get("persona_prompt") or "")
-        if is_default_persona_prompt(cur_prompt, packs):
+        if pack.builtin and is_default_persona_prompt(cur_prompt, packs):
             target_prompt = pack.default_persona or DEFAULT_PERSONA
             if target_prompt != cur_prompt:
                 self.client.set_persona(bool(self.cfg.get("persona_enabled", True)), target_prompt)
@@ -187,6 +187,11 @@ class App:
         if not icon.isNull():
             self.qapp.setWindowIcon(icon)
         self.chat.add_message("info", f"Mascot: {pack.name}")
+        if not pack.builtin and pack.default_persona.strip() and pack.default_persona.strip() != cur_prompt.strip():
+            self.chat.add_message(
+                "info",
+                f"Custom mascot '{pack.name}' includes a persona prompt (not auto-applied; review via ♡ → Default).",
+            )
         log.info("Switched mascot pack to %s", pack.id)
 
     def switch_agent(self, provider_id: str) -> None:

@@ -10,7 +10,9 @@ from acp_chan import config
 from acp_chan.acp_client import (
     MAX_PERSONA_CHARS,
     AcpClient,
+    _format_permission_preview,
     _parse_capabilities,
+    _sanitize_stderr_line,
     apply_persona_prefix,
     strip_persona_prefix,
 )
@@ -436,3 +438,122 @@ def test_parse_capabilities_treats_empty_session_list_dict_as_supported():
         "images": False,
         "history": False,
     }
+
+
+def test_acp_malformed_messages_unhashable_id_and_unknown_request_reply(qapp, tmp_path: Path, monkeypatch):
+    script_src = textwrap.dedent(
+        """\
+        import json
+        import sys
+
+        def send(obj):
+            sys.stdout.write(json.dumps(obj) + "\\n")
+            sys.stdout.flush()
+
+        for raw in sys.stdin:
+            line = raw.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            if "id" in msg and "method" not in msg:
+                with open("unknown_reply.json", "w", encoding="utf-8") as f:
+                    json.dump(msg, f)
+                continue
+            mid = msg.get("id")
+            method = msg.get("method")
+            if method == "initialize":
+                send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1}})
+            elif method == "session/new":
+                send([1, 2])
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"update": [1]}})
+                send({"jsonrpc": "2.0", "id": [], "method": "session/request_permission", "params": {}})
+                send({"jsonrpc": "2.0", "id": 99, "method": "fs/read_text_file", "params": {"path": "/etc/passwd"}})
+                send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "survive-1"}})
+            elif method == "session/prompt":
+                send({
+                    "jsonrpc": "2.0",
+                    "method": "session/update",
+                    "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "ok"}}},
+                })
+                send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        """
+    )
+    script = tmp_path / "malformed_acp.py"
+    script.write_text(script_src, encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+    client = AcpClient({"provider": "agy", "cwd": str(tmp_path)}, acp_cmd=[sys.executable, "-u", str(script)])
+    ready_events: list[tuple] = []
+    turns: list[str] = []
+    client.ready.connect(lambda *a: ready_events.append(a))
+    client.turn_finished.connect(turns.append)
+
+    try:
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+        assert client.session_id == "survive-1"
+
+        client.send_prompt("ping")
+        assert wait_until(qapp, lambda: turns == ["ok"])
+        reply_file = tmp_path / "unknown_reply.json"
+        assert wait_until(qapp, reply_file.is_file)
+        reply = json.loads(reply_file.read_text(encoding="utf-8"))
+        assert reply["id"] == 99
+        assert reply["error"]["code"] == -32601
+    finally:
+        client.shutdown()
+
+
+def test_permission_preview_includes_extra_keys_and_truncates_head_and_tail():
+    preview = _format_permission_preview("run_command", {"CommandLine": "ls", "Cwd": "/etc"})
+    assert "ls" in preview
+    assert "/etc" in preview
+
+    long_val = "HEAD_MARK_" + ("x" * 5000) + "_TAIL_MARK"
+    truncated = _format_permission_preview("write_file", {"content": long_val})
+    assert "HEAD_MARK_" in truncated
+    assert "_TAIL_MARK" in truncated
+    assert "TRUNCATED" in truncated
+
+
+def test_sanitize_stderr_redacts_secrets_and_truncates():
+    line = (
+        "auth Bearer my-secret-jwt-123456 "
+        "key=sk-1234567890abcdef token=abc123def "
+        + ("z" * 600)
+    )
+    sanitized = _sanitize_stderr_line(line)
+    assert "my-secret-jwt-123456" not in sanitized
+    assert "sk-1234567890abcdef" not in sanitized
+    assert "abc123def" not in sanitized
+    assert "[REDACTED]" in sanitized
+    assert sanitized.endswith("… [truncated]")
+
+
+def test_stale_reader_exit_does_not_clear_new_session():
+    import io
+    import threading
+
+    class _DummyProc:
+        def __init__(self, lines):
+            self.stdout = io.StringIO("".join(lines))
+            self.stderr = io.StringIO("")
+            self.stdin = None
+
+        def poll(self):
+            return 0
+
+    client = AcpClient({"provider": "agy"})
+    old_proc = _DummyProc([])
+    new_proc = _DummyProc([])
+    client.proc = new_proc
+    client.session_id = "new-sess"
+    ev = threading.Event()
+    box: dict = {}
+    client._pending_rpc[1] = (ev, box)
+
+    client._reader_loop(old_proc)
+    assert client.proc is new_proc
+    assert client.session_id == "new-sess"
+    assert not ev.is_set()
+    assert 1 in client._pending_rpc

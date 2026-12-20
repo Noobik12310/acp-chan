@@ -30,6 +30,7 @@ SPRITE_POSE_NAMES: tuple[str, ...] = (
     "peek_happy_wave",
 )
 _SPRITE_PNG_NAMES = frozenset(f"{pose}.png" for pose in SPRITE_POSE_NAMES)
+_BUILTIN_MASCOT_IDS = frozenset({"agy", "claude", "codex", "deepseek"})
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class MascotPack:
     hue_shift: int = 0
     default_persona: str = ""
     description: str = ""
+    builtin: bool = True
 
 
 def _default_agy_pack() -> MascotPack:
@@ -79,7 +81,7 @@ def _has_pack_sprites(directory: Path) -> bool:
     return has_pack_sprites(directory)
 
 
-def _parse_pack_dir(pack_dir: Path) -> MascotPack | None:
+def _parse_pack_dir(pack_dir: Path, *, builtin: bool = False) -> MascotPack | None:
     if not pack_dir.is_dir():
         return None
     meta_file = pack_dir / "pack.json"
@@ -136,6 +138,7 @@ def _parse_pack_dir(pack_dir: Path) -> MascotPack | None:
         hue_shift=hue_shift,
         default_persona=default_persona,
         description=description.strip(),
+        builtin=builtin,
     )
 
 
@@ -148,11 +151,13 @@ def discover_mascots(
     by_id: dict[str, MascotPack] = {default_pack.id: default_pack}
     order: list[str] = [default_pack.id]
 
-    for root in (builtin_dir or MASCOTS_DIR, user_dir or USER_MASCOTS_DIR):
+    b_dir = builtin_dir or MASCOTS_DIR
+    u_dir = user_dir or USER_MASCOTS_DIR
+    for root, is_builtin_root in ((b_dir, True), (u_dir, False)):
         if not root.is_dir():
             continue
         for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-            pack = _parse_pack_dir(child)
+            pack = _parse_pack_dir(child, builtin=(is_builtin_root and child.name in _BUILTIN_MASCOT_IDS))
             if pack is None:
                 continue
             if pack.id not in by_id:
@@ -202,7 +207,7 @@ def is_default_persona_prompt(prompt: str, packs: list[MascotPack] | None = None
     if not clean or clean == DEFAULT_PERSONA.strip() or clean in _LEGACY_DEFAULT_PERSONAS:
         return True
     candidates = packs if packs is not None else discover_mascots()
-    return any(pack.default_persona.strip() == clean for pack in candidates if pack.default_persona)
+    return any(pack.builtin and pack.default_persona.strip() == clean for pack in candidates if pack.default_persona)
 
 
 def get_mascot_pack(

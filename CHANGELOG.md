@@ -2,6 +2,24 @@
 
 All notable changes to **ACP-chan** (formerly **Agy-chan**) are documented in this file.
 
+## [0.0.4a] — 2026-12-20
+
+Security hardening and reliability fixes across the ACP client, chat UI, config storage, updater, and backends.
+
+### Security
+- **Opt-in Auto-Update (`acp_chan/config.py`, `acp_chan/updater.py`, `acp_chan/app.py`, `acp_chan/backends/windows.py`):** disabled `auto_update` by default (`False`) and stopped passing `--user` to `pip` when running inside a virtualenv.
+- **Permission Card Hardening (`acp_chan/ui/chat.py`, `acp_chan/acp_client.py`):** forced `Qt.TextFormat.PlainText` on permission titles (prevents HTML spoofing), included all non-empty `run_command` arguments (`Cwd` and extras) plus head+tail context on truncated previews, and fell back to a `Cancel`-only button when `options` is empty.
+- **Custom Mascot Persona Guard (`acp_chan/mascots.py`, `acp_chan/app.py`, `acp_chan/ui/chat.py`):** tagged mascot packs with `builtin`, stopped auto-applying `default_persona` from custom packs, and required explicit confirmation via a plain-text warning dialog before loading custom prompts.
+- **Stderr Redaction (`acp_chan/acp_client.py`):** redacted common credentials/tokens (`Bearer`, `Basic`, `sk-`, `ghp_`, `github_pat_`, `AIza`, `xox*-`, `token=`, etc.) and capped logged stderr line length at 500 characters.
+- **Private Lock File Location (`acp_chan/config.py`, `acp_chan/ipc.py`):** moved POSIX single-instance lock files out of shared `/tmp` into `$XDG_RUNTIME_DIR` (falling back to owner-only `0o700` `CONFIG_DIR`).
+
+### Fixed
+- **ACP Reader Robustness & Race Fixes (`acp_chan/acp_client.py`):** validated JSON-RPC message types and hashable IDs, isolated per-message exceptions so malformed messages do not kill the reader thread, replied `-32601 Method not found` to unknown incoming requests, and eliminated stale-reader and `switch_provider` race conditions.
+- **Corrupt Config Preservation (`acp_chan/config.py`):** backed up unparseable or non-object `config.json` files atomically to `config.json.bak` (`0o600`) and skipped overwriting them during `update_config`.
+- **Custom Mascot Packs vs. Git Updates (`.gitignore`, `mascots/README.md`):** ignored user-dropped `mascots/*/` folders (keeping built-in packs tracked) so custom packs do not mark the checkout dirty, and recommended the config directory.
+- **Chat UX & Memory Bounds (`acp_chan/ui/chat.py`):** added sticky autoscroll (stops snapping down when scrolled up, resets on send) and bounded message history (`MAX_MESSAGES = 400`) while preserving active streams and unresolved permission cards.
+- **Sprite Loading & Hyprland Drag (`acp_chan/ui/sprites.py`, `acp_chan/backends/hyprland.py`):** rejected sprites exceeding `2048px`, optimized hue shifting with `memoryview` + RGB lookup cache and bounded `_TINT_CACHE`, and throttled Hyprland popup drag IPC moves to 16 ms.
+
 ## [0.0.4] — 2026-12-19
 
 Full original **Claude-chan** sprite pack, smooth idle animations, and directional screen-to-face lighting.

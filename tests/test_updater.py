@@ -143,3 +143,10 @@ def test_windows_update_script_exists_and_validates_branch():
     assert '^[A-Za-z0-9._/-]+$' in script
     assert "git merge --ff-only FETCH_HEAD" in script
     assert "git status --porcelain" in script
+
+
+def test_auto_updater_defaults_disabled(qapp, tmp_path: Path):
+    updater = AutoUpdater({}, repo_dir=tmp_path)
+    updater.start()
+    assert not updater._startup_timer.isActive()
+    assert not updater._interval_timer.isActive()
