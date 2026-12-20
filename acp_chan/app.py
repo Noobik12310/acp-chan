@@ -195,7 +195,15 @@ class App:
         log.info("Switched mascot pack to %s", pack.id)
 
     def switch_agent(self, provider_id: str) -> None:
-        self.client.switch_provider(provider_id)
+        if not self.client.switch_provider(provider_id):
+            return
+        if self.cfg.get("sync_mascot_with_agent", True):
+            provider = self.client.active_provider()
+            target_mascot = provider.default_mascot
+            if target_mascot and target_mascot != str(self.cfg.get("mascot") or "agy"):
+                packs = discover_mascots()
+                if any(p.id == target_mascot for p in packs):
+                    self.switch_mascot(target_mascot)
 
     def show_chat(self) -> None:
         self.backend.prepare_show_chat(self)

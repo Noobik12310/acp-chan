@@ -1,13 +1,15 @@
 """Compact floating chat window with tool cards, permissions, and PeekStage."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable
 
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QImage, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,12 +24,36 @@ from PyQt6.QtWidgets import (
 
 from .. import IS_WINDOWS
 from ..acp_client import AcpClient
-from ..config import DEFAULT_PERSONA
+from ..config import DEFAULT_PERSONA, update_config
 from ..mascots import MascotPack, discover_mascots, get_mascot_pack, is_default_persona_prompt
 from ..providers import is_provider_available, load_providers
 from .peek_stage import PeekStage
 from .sprites import SpriteSet
-from .widgets import STYLE, ChatScrollArea, Input, MessageView, build_style
+from .widgets import (
+    STYLE,
+    ChatScrollArea,
+    Input,
+    MessageView,
+    build_style,
+    encode_image_for_prompt,
+    first_image_url_path,
+    load_image_file_safely,
+)
+
+
+def _format_cwd_label(path_str: str) -> str:
+    """Format a project folder path compactly relative to home when possible."""
+    if not path_str:
+        return "~"
+    try:
+        p = Path(path_str)
+        home = Path.home()
+        if p == home:
+            return "~"
+        rel = p.relative_to(home)
+        return f"~/{rel.as_posix()}"
+    except (ValueError, OSError):
+        return path_str
 
 
 class _HeaderBar(QWidget):
@@ -86,9 +112,12 @@ class ChatWindow(QWidget):
         self._mascot_packs: list[MascotPack] = []
         self._status_override = f"{client.active_provider().name}…"
         self._stick_to_bottom = True
+        self._attached_image_b64: str | None = None
+        self._attached_image_label = ""
 
         self.setObjectName("chat")
         self.setWindowTitle("ACP-chan Chat")
+        self.setAcceptDrops(True)
         if IS_WINDOWS:
             self.setWindowFlags(
                 Qt.WindowType.FramelessWindowHint
@@ -159,6 +188,19 @@ class ChatWindow(QWidget):
             hl.addWidget(b)
         card_layout.addWidget(header)
 
+        # slim project folder (cwd) bar
+        cwd_bar = QWidget(objectName="cwdbar")
+        cwd_bar.setFixedHeight(22)
+        cl = QHBoxLayout(cwd_bar)
+        cl.setContentsMargins(8, 2, 8, 2)
+        cl.setSpacing(4)
+        self.cwd_btn = QPushButton("", objectName="cwdbtn")
+        self.cwd_btn.setFlat(True)
+        self.cwd_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cwd_btn.clicked.connect(self._open_cwd_menu)
+        cl.addWidget(self.cwd_btn, 1)
+        card_layout.addWidget(cwd_bar)
+
         # inline collapsible mascot + persona editor
         self._persona_panel = QFrame(objectName="personapanel")
         self._persona_panel.setVisible(False)
@@ -172,6 +214,9 @@ class ChatWindow(QWidget):
         self._mascot_combo.currentIndexChanged.connect(self._on_mascot_combo_changed)
         pmascot_row.addWidget(self._mascot_combo, 1)
         pl.addLayout(pmascot_row)
+
+        self._sync_mascot_chk = QCheckBox("Auto-switch with agent")
+        pl.addWidget(self._sync_mascot_chk)
 
         ptop = QHBoxLayout()
         ptop.setSpacing(6)
@@ -215,6 +260,25 @@ class ChatWindow(QWidget):
         vbar.rangeChanged.connect(self._on_scroll_range_changed)
         card_layout.addWidget(self.scroll, 1)
 
+        # pasted/dropped image preview strip
+        self._attach_bar = QFrame(objectName="attachbar")
+        self._attach_bar.setVisible(False)
+        al = QHBoxLayout(self._attach_bar)
+        al.setContentsMargins(8, 4, 8, 4)
+        al.setSpacing(6)
+        self._attach_thumb = QLabel()
+        self._attach_thumb.setFixedSize(24, 24)
+        self._attach_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._attach_label = QLabel()
+        self._attach_label.setTextFormat(Qt.TextFormat.PlainText)
+        self._attach_clear_btn = QPushButton("✕", objectName="attachclear", toolTip="Remove image")
+        self._attach_clear_btn.setFixedSize(20, 20)
+        self._attach_clear_btn.clicked.connect(self.clear_attached_image)
+        al.addWidget(self._attach_thumb, 0)
+        al.addWidget(self._attach_label, 1)
+        al.addWidget(self._attach_clear_btn, 0)
+        card_layout.addWidget(self._attach_bar)
+
         # compact input bar
         bar = QWidget(objectName="inputbar")
         bl = QHBoxLayout(bar)
@@ -222,8 +286,11 @@ class ChatWindow(QWidget):
         bl.setSpacing(5)
         self.shot_btn = QPushButton("📷", checkable=True, toolTip="Attach screen screenshot")
         self.shot_btn.setFixedSize(30, 30)
+        self.shot_btn.toggled.connect(self._on_shot_toggled)
         self.input = Input(placeholderText="Type a message… (Enter)")
         self.input.submitted.connect(self.send)
+        self.input.image_pasted.connect(self.attach_image)
+        self.input.image_file_dropped.connect(self.attach_image_file)
         self.input.textChanged.connect(self._on_input_changed)
         self.send_btn = QPushButton("➤", objectName="send")
         self.send_btn.setFixedSize(30, 30)
@@ -247,6 +314,7 @@ class ChatWindow(QWidget):
 
         client.ready.connect(self._on_ready)
         client.provider_changed.connect(self._on_provider_changed)
+        client.cwd_changed.connect(self._on_cwd_changed)
         client.capabilities_changed.connect(self._on_capabilities_changed)
         client.stream_delta.connect(self._on_stream_delta)
         client.stream_end.connect(self._on_stream_end)
@@ -261,6 +329,7 @@ class ChatWindow(QWidget):
         client.sessions_failed.connect(self._on_history_failed)
         client.permissions_cleared.connect(self._on_permissions_cleared)
 
+        self._refresh_cwd_btn()
         self._sync_persona_ui()
         self.add_message("info", f"Connecting to {client.active_provider().name}…")
 
@@ -415,6 +484,7 @@ class ChatWindow(QWidget):
         self._supports_history = bool(caps.get("history", True))
         if not self._supports_images:
             self.shot_btn.setChecked(False)
+            self.clear_attached_image()
         self.shot_btn.setEnabled(self._supports_images)
         self.shot_btn.setToolTip(
             "Attach screen screenshot"
@@ -681,8 +751,155 @@ class ChatWindow(QWidget):
             return
         self._persona_edit.setPlainText(pack.default_persona or DEFAULT_PERSONA)
 
+    def _refresh_cwd_btn(self) -> None:
+        cwd = str(self.cfg.get("cwd") or Path.home())
+        display = _format_cwd_label(cwd)
+        avail = max(120, self.width() - 28)
+        elided = self.cwd_btn.fontMetrics().elidedText(display, Qt.TextElideMode.ElideMiddle, avail)
+        self.cwd_btn.setText(f"📁 {elided.replace('&', '&&')} ▾")
+        self.cwd_btn.setToolTip(f"Project folder: {cwd} — click to switch")
+
+    def _on_cwd_changed(self, _cwd: str) -> None:
+        self._refresh_cwd_btn()
+
+    def _pick_cwd_dialog(self, start_dir: str) -> str:
+        return QFileDialog.getExistingDirectory(self, "Choose project folder", start_dir)
+
+    def _choose_cwd_dialog(self) -> None:
+        start_dir = str(self.cfg.get("cwd") or Path.home())
+        chosen = self._pick_cwd_dialog(start_dir)
+        if chosen:
+            self._select_cwd(chosen)
+
+    def _select_cwd(self, path: str) -> None:
+        if self.client.running:
+            return
+        try:
+            resolved = Path(path).expanduser().resolve()
+        except OSError:
+            return
+        if not resolved.is_dir():
+            return
+        cur_cwd = str(self.cfg.get("cwd") or "")
+        connected = (
+            self.client.proc is not None
+            and self.client.proc.poll() is None
+            and bool(self.client.session_id)
+        )
+        if connected and str(resolved) != cur_cwd:
+            self._clear_messages()
+        self.client.set_cwd(str(resolved))
+
+    def _open_cwd_menu(self) -> None:
+        if self.client.running:
+            return
+        m = QMenu(self)
+        choose_act = QAction("Choose folder…", m)
+        choose_act.triggered.connect(self._choose_cwd_dialog)
+        m.addAction(choose_act)
+
+        home_str = str(Path.home())
+        cur_cwd = str(self.cfg.get("cwd") or home_str)
+        home_act = QAction("Home (~)", m)
+        home_act.triggered.connect(lambda _=False, p=home_str: self._select_cwd(p))
+        m.addAction(home_act)
+
+        candidates: list[str] = []
+        raw_recent = self.cfg.get("recent_cwds")
+        if isinstance(raw_recent, list):
+            for entry in raw_recent:
+                if isinstance(entry, str) and entry and entry not in candidates:
+                    try:
+                        if Path(entry).is_dir():
+                            candidates.append(entry)
+                    except OSError:
+                        continue
+        if cur_cwd and cur_cwd not in candidates:
+            candidates.insert(0, cur_cwd)
+
+        if candidates:
+            m.addSeparator()
+            for entry in candidates[:6]:
+                mark = "✓ " if entry == cur_cwd else "   "
+                label = _format_cwd_label(entry).replace("&", "&&")
+                act = QAction(f"{mark}{label}", m)
+                act.setToolTip(entry)
+                act.triggered.connect(lambda _=False, p=entry: self._select_cwd(p))
+                m.addAction(act)
+        m.exec(self.cwd_btn.mapToGlobal(QPoint(0, self.cwd_btn.height() + 2)))
+
+    def _on_shot_toggled(self, checked: bool) -> None:
+        if checked and self._attached_image_b64 is not None:
+            self.clear_attached_image()
+
+    def attach_image(self, image: QImage, *, label: str = "Clipboard image") -> bool:
+        if self.client.running:
+            return False
+        if not self._supports_images:
+            self.add_message("info", "Images not supported by active agent.")
+            return False
+        encoded = encode_image_for_prompt(image)
+        if encoded is None:
+            self.add_message("error", "Could not attach image (empty or too large).")
+            return False
+        b64, (w, h) = encoded
+        self.shot_btn.setChecked(False)
+        self._attached_image_b64 = b64
+        self._attached_image_label = f"{label} ({w}×{h})"
+        thumb = QPixmap.fromImage(image).scaled(
+            24,
+            24,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self._attach_thumb.setPixmap(thumb)
+        self._attach_label.setText(self._attached_image_label)
+        self._attach_bar.setVisible(True)
+        return True
+
+    def attach_image_file(self, path_str: str) -> bool:
+        p = Path(path_str)
+        im = load_image_file_safely(p)
+        if im is None:
+            self.add_message("error", f"Unsupported or oversized image: {p.name}")
+            return False
+        return self.attach_image(im, label=p.name)
+
+    def clear_attached_image(self) -> None:
+        self._attached_image_b64 = None
+        self._attached_image_label = ""
+        self._attach_thumb.clear()
+        self._attach_label.clear()
+        self._attach_bar.setVisible(False)
+
+    def dragEnterEvent(self, e) -> None:
+        mime = e.mimeData()
+        if mime is not None and (mime.hasImage() or first_image_url_path(mime) is not None):
+            e.acceptProposedAction()
+            return
+        super().dragEnterEvent(e)
+
+    def dropEvent(self, e) -> None:
+        mime = e.mimeData()
+        if mime is not None:
+            if mime.hasImage():
+                data = mime.imageData()
+                if isinstance(data, QPixmap):
+                    data = data.toImage()
+                if isinstance(data, QImage) and not data.isNull():
+                    self.attach_image(data)
+                    e.acceptProposedAction()
+                    return
+            img_path = first_image_url_path(mime)
+            if img_path is not None:
+                self.attach_image_file(img_path)
+                e.acceptProposedAction()
+                return
+        super().dropEvent(e)
+
     def _sync_persona_ui(self) -> None:
         self._refresh_mascot_combo()
+        self._sync_mascot_chk.setChecked(bool(self.cfg.get("sync_mascot_with_agent", True)))
         enabled = bool(self.cfg.get("persona_enabled", True))
         prompt = str(self.cfg.get("persona_prompt", DEFAULT_PERSONA))
         active = enabled and bool(prompt.strip())
@@ -708,6 +925,9 @@ class ChatWindow(QWidget):
         prev_mascot = str(self.cfg.get("mascot") or "agy")
         enabled = self._persona_chk.isChecked()
         prompt = self._persona_edit.toPlainText().strip()
+        sync_mascot = self._sync_mascot_chk.isChecked()
+        self.cfg["sync_mascot_with_agent"] = sync_mascot
+        update_config({"sync_mascot_with_agent": sync_mascot})
         self.client.set_persona(enabled, prompt)
         if chosen_mascot != prev_mascot:
             self.mascot_selected.emit(chosen_mascot)
@@ -767,12 +987,22 @@ class ChatWindow(QWidget):
 
     def send(self):
         text = self.input.toPlainText().strip()
-        if not text or self.client.running:
+        if self.client.running or (not text and not self._attached_image_b64):
             return
         self.peek_stage.clear_done()
         self.call_acknowledged.emit()
         self._stick_to_bottom = True
         self.input.clear()
+        if self._attached_image_b64 is not None:
+            prompt_text = text or "Please inspect this image."
+            img_b64 = self._attached_image_b64
+            img_lbl = self._attached_image_label
+            self.clear_attached_image()
+            self.shot_btn.setChecked(False)
+            self.add_message("user", f"{prompt_text}  🖼")
+            self.add_message("info", f"🖼 {img_lbl}")
+            self.client.send_prompt(prompt_text, img_b64)
+            return
         shot = self.shot_btn.isChecked()
         self.shot_btn.setChecked(False)
         if shot:
@@ -795,6 +1025,7 @@ class ChatWindow(QWidget):
         self._refresh_model_btn()
         self.model_btn.setEnabled(not busy)
         self.mode_btn.setEnabled(not busy)
+        self.cwd_btn.setEnabled(not busy)
         self.hist_btn.setEnabled(self._supports_history and not busy)
         self.shot_btn.setEnabled(self._supports_images and not busy)
         self.new_btn.setEnabled(not busy)
@@ -831,6 +1062,7 @@ class ChatWindow(QWidget):
         if not IS_WINDOWS and self.isVisible():
             self.peek_stage.attach_to_owner(force_reposition=True)
         self._refresh_model_btn()
+        self._refresh_cwd_btn()
 
     def closeEvent(self, e) -> None:
         if not self._allow_close:

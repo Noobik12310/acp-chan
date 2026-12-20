@@ -2,7 +2,7 @@
 
 A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigravity `agy`**, **Claude Code**, **Codex CLI**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
-![version](https://img.shields.io/badge/version-0.0.4a-7c6cff?style=flat-square)
+![version](https://img.shields.io/badge/version-0.0.5-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![pyqt6](https://img.shields.io/badge/UI-PyQt6-41cd52?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Hyprland)-56ccf2?style=flat-square)
@@ -71,7 +71,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 - Originally built "just for myself" on **Linux (Wayland / Hyprland)** as **Agy-chan**.
 - Ported to **Windows 10/11** and expanded into **ACP-chan** to work with any ACP-compatible coding agent and multiple anime mascots.
-- Current version is **`0.0.4a`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
+- Current version is **`0.0.5`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
 
 ---
 
@@ -141,10 +141,11 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 - **Collapsed corner mascot:** sits in a screen corner, blinks smoothly, uses her phone or MacBook with live screen light on her face, and falls asleep (with dream bubbles and `Zzz`).
 - **Peeking chat:** click the mascot to open a compact chat window while she peeks over the top edge and tracks the conversation.
 - **Live reactions:** thinks with sparkles or a thought cloud while the agent works, celebrates when done, and calls/waves (`Need OK!`, `Question!`) when waiting on you.
-- **Multi-agent ACP support:** switch live between any built-in or custom ACP agent with automatic capability detection (disables `📷` or `🕘` cleanly if an agent doesn't support images or history).
+- **Multi-agent ACP support:** switch live between any built-in or custom ACP agent with automatic capability detection (disables `📷` or `🕘` cleanly if an agent doesn't support images or history), plus optional **Auto-switch with agent** mascot syncing.
+- **Project folder switcher (`📁`):** pick a working directory (`cwd`) right from the chat bar, jump back to Home (`~`), or switch between recent project folders without editing `config.json`.
 - **Mascot packs & dynamic themes (`♡` / right-click):** switch between **Agy-chan**, **GPT-chan**, **Claude-chan**, and **DeepSeek-chan** — or drop your own custom pack (`pack.json` + `<prefix>-<pose>.png` or `<pose>.png`) into [mascots/](mascots/) or `~/.config/acp-chan/mascots/`. See [mascots/README.md](mascots/README.md).
 - **Per-mascot personalities (`♡`):** each mascot has her own built-in personality that switches automatically with the mascot (without overwriting custom prompts), plus an inline ON/OFF toggle and editor saved in `config.json`.
-- **Screen sharing (`📷`):** briefly hides the chat/mascot, captures the active screen as JPEG, and attaches it to your prompt.
+- **Screen sharing & image attachments (`📷`, `Ctrl+V`, drag-and-drop):** capture the active screen as JPEG, paste images from the clipboard, or drag-and-drop local image files with an inline preview strip.
 - **Remembered position & hotkeys:** remembers where you dragged the window between open/close; `↘` resets it to the default corner.
   - Windows: `Win + Shift + A` (or `Ctrl + Alt + A` fallback if reserved) + system tray controls.
   - Hyprland: `SUPER + SHIFT + A`.
@@ -204,11 +205,11 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 
 ---
 
-## Risks & Limitations (`v0.0.4a`)
+## Risks & Limitations (`v0.0.5`)
 
 - **The agent can run commands and edit files.** The client proxies prompts to your chosen ACP agent (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
 - **Screenshots (`📷`) capture the whole screen.** Clicking the camera button grabs your entire active display and sends a JPEG to the model — don't attach screenshots if passwords, tokens, or private info are visible.
-- **Early alpha `0.0.4a`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
+- **Early alpha `0.0.5`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
 - **Windows hotkey reservation.** On Windows 11, `Win + Shift + A` may already be reserved by the OS — when that happens, the app automatically falls back to `Ctrl + Alt + A` (check the tray icon tooltip to see which hotkey is active).
 - **GPL-3.0 license.** Chosen for compatibility with `PyQt6`'s GPLv3 license (see [LICENSE](LICENSE)).
 

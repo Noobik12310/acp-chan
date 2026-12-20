@@ -557,3 +557,65 @@ def test_stale_reader_exit_does_not_clear_new_session():
     assert client.session_id == "new-sess"
     assert not ev.is_set()
     assert 1 in client._pending_rpc
+
+
+def test_acp_set_cwd_persists_recent_and_opens_new_session(qapp, tmp_path: Path, monkeypatch):
+    script_src = textwrap.dedent(
+        """\
+        import json
+        import sys
+
+        def send(obj):
+            sys.stdout.write(json.dumps(obj) + "\\n")
+            sys.stdout.flush()
+
+        n = 0
+        for raw in sys.stdin:
+            line = raw.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            mid = msg.get("id")
+            method = msg.get("method")
+            params = msg.get("params") or {}
+            if method == "initialize":
+                send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1}})
+            elif method == "session/new":
+                n += 1
+                with open("session_cwds.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps(params.get("cwd")) + "\\n")
+                send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": f"sess-{n}"}})
+        """
+    )
+    proj_a = tmp_path / "proj_a"
+    proj_b = tmp_path / "proj_b"
+    proj_a.mkdir()
+    proj_b.mkdir()
+    script = tmp_path / "cwd_acp.py"
+    script.write_text(script_src, encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    client = AcpClient({"provider": "agy", "cwd": str(proj_a)}, acp_cmd=[sys.executable, "-u", str(script)])
+    cwd_events: list[str] = []
+    ready_events: list[tuple] = []
+    client.cwd_changed.connect(cwd_events.append)
+    client.ready.connect(lambda *a: ready_events.append(a))
+
+    try:
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+        assert client.session_id == "sess-1"
+
+        assert client.set_cwd(str(tmp_path / "missing")) is False
+        assert client.set_cwd(str(proj_b)) is True
+        assert wait_until(qapp, lambda: client.session_id == "sess-2")
+
+        assert cwd_events == [str(proj_b.resolve())]
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["cwd"] == str(proj_b.resolve())
+        assert saved["recent_cwds"][0] == str(proj_b.resolve())
+        cwds_seen = [json.loads(ln) for ln in (proj_a / "session_cwds.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert cwds_seen == [str(proj_a), str(proj_b.resolve())]
+    finally:
+        client.shutdown()

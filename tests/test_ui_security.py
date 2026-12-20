@@ -438,3 +438,138 @@ def test_custom_mascot_persona_not_auto_applied_and_requires_confirmation(qapp, 
         chat._allow_close = True
         chat.close()
 
+
+def test_chat_cwd_picker_updates_button_and_recent_list(qapp, tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from acp_chan.ui.chat import _format_cwd_label
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    proj = tmp_path / "my & repo"
+    proj.mkdir()
+    assert _format_cwd_label(str(Path.home())) == "~"
+    assert _format_cwd_label(str(Path.home() / "code" / "app")) == "~/code/app"
+
+    sprites = SpriteSet(directory=tmp_path)
+    cfg = {"provider": "agy", "cwd": str(tmp_path), "recent_cwds": []}
+    client = AcpClient(cfg)
+    chat = ChatWindow(client, cfg, sprites)
+    try:
+        chat._select_cwd(str(proj))
+        assert "&&" in chat.cwd_btn.text()
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["cwd"] == str(proj.resolve())
+        assert saved["recent_cwds"] == [str(proj.resolve())]
+    finally:
+        chat._allow_close = True
+        chat.close()
+
+
+def test_chat_clipboard_image_paste_drop_and_send(qapp, tmp_path, monkeypatch):
+    import base64
+
+    from PyQt6.QtCore import QMimeData
+    from PyQt6.QtGui import QColor, QImage
+
+    from acp_chan.ui.widgets import load_image_file_safely
+
+    sprites = SpriteSet(directory=tmp_path)
+    cfg = {"provider": "agy", "cwd": str(tmp_path)}
+    client = AcpClient(cfg)
+    sent: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(client, "send_prompt", lambda text, img=None: sent.append((text, img)))
+    chat = ChatWindow(client, cfg, sprites)
+
+    try:
+        chat.show()
+        qapp.processEvents()
+        img = QImage(32, 24, QImage.Format.Format_RGBA8888)
+        img.fill(QColor(80, 140, 220, 180))
+
+        mime = QMimeData()
+        mime.setImageData(img)
+        assert chat.input.canInsertFromMimeData(mime)
+        chat.input.insertFromMimeData(mime)
+
+        assert chat._attach_bar.isVisible()
+        assert chat._attached_image_b64 is not None
+        decoded = base64.b64decode(chat._attached_image_b64)
+        assert decoded.startswith(b"\xff\xd8")  # JPEG header
+
+        # Sending with empty text attaches a default prompt and clears preview bar
+        chat.send()
+        assert not chat._attach_bar.isVisible()
+        assert chat._attached_image_b64 is None
+        assert len(sent) == 1
+        assert sent[0][0] == "Please inspect this image."
+        assert sent[0][1] is not None
+
+        # Unsupported images capability blocks and clears attachment
+        assert chat.attach_image(img, label="test.png") is True
+        client.capabilities_changed.emit({"images": False, "history": True})
+        qapp.processEvents()
+        assert not chat._attach_bar.isVisible()
+        assert chat.attach_image(img, label="blocked.png") is False
+
+        # Safe local image file validation
+        ok_png = tmp_path / "ok.png"
+        assert img.save(str(ok_png), "PNG")
+        assert load_image_file_safely(ok_png) is not None
+
+        txt_file = tmp_path / "note.txt"
+        txt_file.write_text("not an image", encoding="utf-8")
+        assert load_image_file_safely(txt_file) is None
+
+        huge_png = tmp_path / "huge.png"
+        huge = QImage(8200, 16, QImage.Format.Format_RGBA8888)
+        huge.fill(QColor(255, 0, 0, 255))
+        assert huge.save(str(huge_png), "PNG")
+        assert load_image_file_safely(huge_png) is None
+    finally:
+        chat._allow_close = True
+        chat.close()
+
+
+def test_app_switch_agent_syncs_default_mascot_when_enabled(qapp, tmp_path, monkeypatch):
+    import json
+
+    from acp_chan import app as app_mod
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    cfg = {"provider": "agy", "mascot": "agy", "sync_mascot_with_agent": True, "cwd": str(tmp_path)}
+    client = AcpClient(cfg)
+    monkeypatch.setattr(client, "switch_provider", lambda pid: setattr(client, "provider_id", pid) or True)
+
+    stub = app_mod.App.__new__(app_mod.App)
+    stub.cfg = cfg
+    stub.client = client
+    switched_mascots: list[str] = []
+    stub.switch_mascot = switched_mascots.append
+
+    stub.switch_agent("claude-code")
+    assert switched_mascots == ["claude"]
+
+    cfg["sync_mascot_with_agent"] = False
+    cfg["mascot"] = "agy"
+    stub.switch_agent("codex")
+    assert switched_mascots == ["claude"]
+
+    # Persona panel checkbox persists sync_mascot_with_agent
+    sprites = SpriteSet(directory=tmp_path)
+    chat = ChatWindow(client, cfg, sprites)
+    try:
+        chat.persona_btn.click()
+        assert not chat._sync_mascot_chk.isChecked()
+        chat._sync_mascot_chk.setChecked(True)
+        chat._persona_save_btn.click()
+        saved = json.loads((tmp_path / "cfg" / "config.json").read_text(encoding="utf-8"))
+        assert saved["sync_mascot_with_agent"] is True
+    finally:
+        chat._allow_close = True
+        chat.close()
+

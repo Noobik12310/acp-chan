@@ -154,6 +154,7 @@ class AcpClient(QObject):
 
     ready = pyqtSignal(list, str, list, str)              # models, cur_model, modes, cur_mode
     provider_changed = pyqtSignal(str, str)               # provider_id, provider_name
+    cwd_changed = pyqtSignal(str)                         # resolved project folder
     capabilities_changed = pyqtSignal(dict)               # {"images": bool, "history": bool}
     stream_delta = pyqtSignal(str)
     stream_end = pyqtSignal()
@@ -830,7 +831,44 @@ class AcpClient(QObject):
         self.connect_async()
         return True
 
-    def new_session(self) -> None:
+    def set_cwd(self, path: str) -> bool:
+        """Validate, persist, and switch the active project folder (opening a fresh session if connected)."""
+        try:
+            resolved = Path(path).expanduser().resolve()
+        except OSError:
+            return False
+        if not resolved.is_dir():
+            return False
+        cwd_str = str(resolved)
+        with self._state_lock:
+            if self._running:
+                return False
+            changed = cwd_str != str(self.cfg.get("cwd") or "")
+            self.cfg["cwd"] = cwd_str
+            raw_recent = self.cfg.get("recent_cwds")
+            recent: list[str] = [cwd_str]
+            if isinstance(raw_recent, list):
+                for entry in raw_recent:
+                    if not isinstance(entry, str) or entry == cwd_str or entry in recent:
+                        continue
+                    try:
+                        if Path(entry).is_dir():
+                            recent.append(entry)
+                    except OSError:
+                        continue
+                    if len(recent) >= 6:
+                        break
+            self.cfg["recent_cwds"] = recent
+            connected = self.proc is not None and self.proc.poll() is None and bool(self.session_id)
+        update_config({"cwd": cwd_str, "recent_cwds": recent})
+        self.cwd_changed.emit(cwd_str)
+        if changed:
+            self.info_message.emit(f"Folder: {cwd_str}")
+            if connected:
+                self.new_session(announce=False)
+        return True
+
+    def new_session(self, *, announce: bool = True) -> None:
         if self.running:
             return
         self._clear_permissions()
@@ -847,7 +885,8 @@ class AcpClient(QObject):
                 self._apply_session_meta(r.get("result") or {})
                 self._apply_saved_prefs()
                 self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
-                self.info_message.emit("New chat.")
+                if announce:
+                    self.info_message.emit("New chat.")
             except Exception as e:
                 self.error_message.emit(str(e))
 

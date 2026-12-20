@@ -2,6 +2,15 @@
 
 All notable changes to **ACP-chan** (formerly **Agy-chan**) are documented in this file.
 
+## [0.0.5] — 2026-12-20
+
+Project folder switcher, clipboard/drag-and-drop image attachments, and optional agent-to-mascot auto-sync.
+
+### Added
+- **Project Folder (`cwd`) Switcher (`acp_chan/ui/chat.py`, `acp_chan/acp_client.py`, `acp_chan/config.py`):** added a slim `📁 ~/... ▾` bar below the header with a folder picker dialog, Home (`~`) shortcut, and up to 6 recent project folders (`recent_cwds`); switching folders persists `cwd` and opens a fresh ACP session in that directory via `AcpClient.set_cwd`.
+- **Clipboard Paste & Drag-and-Drop Images (`acp_chan/ui/widgets.py`, `acp_chan/ui/chat.py`):** supported `Ctrl+V` clipboard images and drag-and-drop local image files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.gif`) with a `24×24` thumbnail preview strip, JPEG scaling/encoding (max `1920px` / 4 MB, file cap 25 MB / `8192px`, white background for alpha), image-only sends, and capability-aware gating.
+- **Agent-to-Mascot Auto-Sync (`acp_chan/app.py`, `acp_chan/ui/chat.py`, `acp_chan/config.py`):** added `sync_mascot_with_agent` (default `True`) to switch to each provider's `default_mascot` when changing agents, plus an **Auto-switch with agent** checkbox in the `♡` panel while preserving the `builtin` mascot persona safety guard.
+
 ## [0.0.4a] — 2026-12-20
 
 Security hardening and reliability fixes across the ACP client, chat UI, config storage, updater, and backends.

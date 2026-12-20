@@ -1,21 +1,92 @@
 """Chat QSS stylesheet and reusable chat widgets (MessageView, ChatScrollArea, Input)."""
 from __future__ import annotations
 
+import base64
 import logging
 import math
+from pathlib import Path
 
-from PyQt6.QtCore import Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QTextOption
+from PyQt6.QtCore import QBuffer, QIODevice, QMimeData, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QColor, QDesktopServices, QImage, QImageReader, QPainter, QPixmap, QTextOption
 from PyQt6.QtWidgets import QFrame, QPlainTextEdit, QScrollArea, QSizePolicy, QTextBrowser, QTextEdit
 
 log = logging.getLogger(__name__)
 
 _SAFE_LINK_SCHEMES = frozenset({"http", "https"})
+IMAGE_FILE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"})
+_MAX_ATTACH_DIM = 8192
+_MAX_ATTACH_FILE_BYTES = 25 * 1024 * 1024
+_MAX_ENCODED_IMAGE_BYTES = 4 * 1024 * 1024
+_MAX_SEND_DIM = 1920
 
 
 def is_safe_external_url(url: QUrl) -> bool:
     """Allow opening only valid http(s) links from rendered chat messages."""
     return url.isValid() and url.scheme().lower() in _SAFE_LINK_SCHEMES and bool(url.host())
+
+
+def first_image_url_path(mime: QMimeData) -> str | None:
+    """Return the first local image file path in mime data, if any."""
+    if not mime.hasUrls():
+        return None
+    for url in mime.urls():
+        if not url.isLocalFile():
+            continue
+        local = url.toLocalFile()
+        if local and Path(local).suffix.lower() in IMAGE_FILE_EXTS:
+            return local
+    return None
+
+
+def load_image_file_safely(path: Path) -> QImage | None:
+    """Load an attached local image file while bounding file size and dimensions."""
+    try:
+        if not path.is_file() or path.suffix.lower() not in IMAGE_FILE_EXTS:
+            return None
+        if path.stat().st_size > _MAX_ATTACH_FILE_BYTES:
+            return None
+    except OSError:
+        return None
+    reader = QImageReader(str(path))
+    sz = reader.size()
+    if sz.isValid() and (sz.width() > _MAX_ATTACH_DIM or sz.height() > _MAX_ATTACH_DIM):
+        log.warning("Rejected oversized attached image %s (%dx%d)", path.name, sz.width(), sz.height())
+        return None
+    im = reader.read()
+    if im.isNull() or im.width() > _MAX_ATTACH_DIM or im.height() > _MAX_ATTACH_DIM:
+        return None
+    return im
+
+
+def encode_image_for_prompt(image: QImage) -> tuple[str, tuple[int, int]] | None:
+    """Resize/flatten an image to JPEG base64 suitable for ACP image prompts."""
+    if image.isNull() or image.width() <= 0 or image.height() <= 0:
+        return None
+    img = image
+    if img.width() > _MAX_SEND_DIM or img.height() > _MAX_SEND_DIM:
+        img = img.scaled(
+            _MAX_SEND_DIM,
+            _MAX_SEND_DIM,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    if img.hasAlphaChannel():
+        canvas = QImage(img.width(), img.height(), QImage.Format.Format_RGB32)
+        canvas.fill(QColor(255, 255, 255))
+        painter = QPainter(canvas)
+        painter.drawImage(0, 0, img)
+        painter.end()
+        img = canvas
+    for quality in (82, 65):
+        buf = QBuffer()
+        if not buf.open(QIODevice.OpenModeFlag.WriteOnly):
+            return None
+        if not img.save(buf, "JPG", quality):
+            return None
+        raw = bytes(buf.data())
+        if len(raw) <= _MAX_ENCODED_IMAGE_BYTES:
+            return base64.b64encode(raw).decode("ascii"), (img.width(), img.height())
+    return None
 
 
 ACCENT = "#7c6cff"
@@ -41,6 +112,10 @@ QPushButton#modebtn:hover {{ background: #33364a; color: #ffffff; }}
 QPushButton#modebtn:disabled {{ color: #757682; }}
 QPushButton#personabtn[active="true"] {{ background: #3b2748; color: #f29bd4; border: 1px solid #6b437f; }}
 QPushButton#personabtn[active="true"]:hover {{ background: #4c315d; color: #ffffff; }}
+QWidget#cwdbar {{ background: #191b25; border-bottom: 1px solid #262837; }}
+QPushButton#cwdbtn {{ background: transparent; color: #9ea4bd; font-size: 10px; padding: 1px 4px; border-radius: 4px; text-align: left; }}
+QPushButton#cwdbtn:hover {{ background: #242636; color: #eef0f8; }}
+QPushButton#cwdbtn:disabled {{ color: #5f6375; }}
 QFrame#personapanel {{ background: #1b1d28; border-bottom: 1px solid #2b2d3c; }}
 QFrame#personapanel QLabel {{ color: #e8eaf2; font-size: 11px; }}
 QFrame#personapanel QCheckBox {{ color: #e8eaf2; font-size: 11px; spacing: 6px; }}
@@ -56,6 +131,10 @@ QTextBrowser[kind="error"] {{ background: #3a1d26; color: #ffb4c2; border-radius
 QTextBrowser[kind="info"] {{ background: transparent; color: #8b90a6; font-size: 11px; }}
 QFrame#card {{ background: #262038; border: 1px solid #53447a; border-radius: 10px; }}
 QFrame#card QLabel {{ color: #ececf5; font-size: 12px; }}
+QFrame#attachbar {{ background: #1a1c27; border-top: 1px solid #2b2d3c; }}
+QFrame#attachbar QLabel {{ color: #cdd2e8; font-size: 11px; }}
+QFrame#attachbar QPushButton#attachclear {{ background: #2b2d3c; color: #d7dcf0; border-radius: 5px; font-size: 10px; padding: 0px; }}
+QFrame#attachbar QPushButton#attachclear:hover {{ background: #4a2a35; color: #ffffff; }}
 QWidget#inputbar {{ background: #1e202b; border-bottom-left-radius: 13px; border-bottom-right-radius: 13px; border-top: 1px solid #2b2d3c; }}
 QPlainTextEdit {{ background: #252736; color: #eef0f8; border: 1px solid #35384b; border-radius: 9px;
                   padding: 4px 7px; font-size: 12px; selection-background-color: {acc}; }}
@@ -176,6 +255,8 @@ class ChatScrollArea(QScrollArea):
 
 class Input(QPlainTextEdit):
     submitted = pyqtSignal()
+    image_pasted = pyqtSignal(object)
+    image_file_dropped = pyqtSignal(str)
     MIN_H = 30
     MAX_H = 92
 
@@ -184,6 +265,25 @@ class Input(QPlainTextEdit):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.textChanged.connect(self._adjust_height)
         self._adjust_height()
+
+    def canInsertFromMimeData(self, source: QMimeData) -> bool:
+        if source.hasImage() or first_image_url_path(source) is not None:
+            return True
+        return super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source: QMimeData) -> None:
+        if source.hasImage():
+            data = source.imageData()
+            if isinstance(data, QPixmap):
+                data = data.toImage()
+            if isinstance(data, QImage) and not data.isNull():
+                self.image_pasted.emit(data)
+                return
+        img_path = first_image_url_path(source)
+        if img_path is not None:
+            self.image_file_dropped.emit(img_path)
+            return
+        super().insertFromMimeData(source)
 
     def _adjust_height(self) -> None:
         lines = max(1.0, self.document().size().height())
