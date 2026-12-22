@@ -199,3 +199,60 @@ def test_hyprland_popup_drag_throttles_rapid_moves(monkeypatch):
     now_box[0] = 10.050
     drag.move(QPoint(30, 5))  # same cursor pos skipped
     assert moved == [("ACP-chan", 70, 55)]
+
+
+def test_hyprland_move_window_falls_back_to_dispatch_movewindowpixel(monkeypatch):
+    if IS_WINDOWS:
+        return
+    from acp_chan.backends import hyprland
+
+    sent: list[str] = []
+    replies = iter(["ok", "unknown request", "ok"])
+    monkeypatch.setattr(hyprland, "_hypr_socket_cmd", lambda cmd: (sent.append(cmd), next(replies, ""))[1])
+
+    hyprland._hypr_move_window("ACP-chan", 10, 20)
+    assert len(sent) == 1
+    assert sent[0].startswith("eval hl.dispatch(")
+
+    sent.clear()
+    hyprland._hypr_move_window("ACP-chan", 10, 20)
+    assert len(sent) == 2
+    assert sent[0].startswith("eval hl.dispatch(")
+    assert sent[1] == "dispatch movewindowpixel exact 10 20,title:^ACP-chan$"
+
+    sent.clear()
+    hyprland._hypr_move_window('evil"}}); os.execute("id"); --', 0, 0)
+    assert sent == []
+
+
+def test_windows_on_mascot_changed_updates_tray_icon(qapp, monkeypatch):
+    from PyQt6.QtGui import QColor, QIcon, QPixmap
+
+    fake_winreg = types.ModuleType("winreg")
+    fake_winreg.HKEY_CURRENT_USER = 1
+    fake_winreg.KEY_READ = 2
+    fake_winreg.REG_SZ = 1
+    if "winreg" not in sys.modules:
+        monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    if "ctypes.wintypes" not in sys.modules:
+        monkeypatch.setitem(sys.modules, "ctypes.wintypes", types.ModuleType("ctypes.wintypes"))
+
+    prev_mod = sys.modules.pop("acp_chan.backends.windows", None)
+    try:
+        win_mod = importlib.import_module("acp_chan.backends.windows")
+        backend = win_mod.WindowsBackend()
+        applied_icons: list[QIcon] = []
+        backend._tray = types.SimpleNamespace(setIcon=applied_icons.append)
+
+        pm = QPixmap(16, 16)
+        pm.fill(QColor("#38c98a"))
+        valid_icon = QIcon(pm)
+        backend.on_mascot_changed(None, valid_icon)
+        assert len(applied_icons) == 1
+
+        backend.on_mascot_changed(None, QIcon())
+        assert len(applied_icons) == 1
+    finally:
+        sys.modules.pop("acp_chan.backends.windows", None)
+        if prev_mod is not None:
+            sys.modules["acp_chan.backends.windows"] = prev_mod

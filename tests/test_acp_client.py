@@ -619,3 +619,79 @@ def test_acp_set_cwd_persists_recent_and_opens_new_session(qapp, tmp_path: Path,
         assert cwds_seen == [str(proj_a), str(proj_b.resolve())]
     finally:
         client.shutdown()
+
+
+def test_acp_is_connected_ready_snapshot_copies_and_rapid_set_cwd(qapp, tmp_path: Path, monkeypatch):
+    script_src = textwrap.dedent(
+        """\
+        import json
+        import sys
+        import time
+
+        def send(obj):
+            sys.stdout.write(json.dumps(obj) + "\\n")
+            sys.stdout.flush()
+
+        n = 0
+        for raw in sys.stdin:
+            line = raw.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            mid = msg.get("id")
+            method = msg.get("method")
+            params = msg.get("params") or {}
+            if method == "initialize":
+                send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1}})
+            elif method == "session/new":
+                n += 1
+                cwd = params.get("cwd", "")
+                if n > 1:
+                    time.sleep(0.05)
+                send({
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "result": {
+                        "sessionId": f"s-{n}-{cwd.rsplit('/', 1)[-1].rsplit('\\\\', 1)[-1]}",
+                        "models": {"availableModels": [{"modelId": "m1", "name": "M1"}], "currentModelId": "m1"},
+                        "modes": {"availableModes": [{"id": "auto", "name": "Auto"}], "currentModeId": "auto"},
+                    },
+                })
+        """
+    )
+    proj_a = tmp_path / "proj_a"
+    proj_b = tmp_path / "proj_b"
+    proj_c = tmp_path / "proj_c"
+    for p in (proj_a, proj_b, proj_c):
+        p.mkdir()
+    script = tmp_path / "race_acp.py"
+    script.write_text(script_src, encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "cfg" / "config.json")
+
+    client = AcpClient({"provider": "agy", "cwd": str(proj_a)}, acp_cmd=[sys.executable, "-u", str(script)])
+    ready_events: list[tuple] = []
+    client.ready.connect(lambda *a: ready_events.append(a))
+
+    try:
+        assert client.is_connected is False
+        client.connect_async()
+        assert wait_until(qapp, lambda: len(ready_events) == 1)
+        assert client.is_connected is True
+
+        # Mutating snapshot lists must not mutate internal client state
+        models, _cur_m, modes, _cur_mode = client._ready_snapshot()
+        models.clear()
+        modes.clear()
+        assert len(client.available_models) == 1
+        assert len(client.available_modes) == 1
+
+        # Rapid consecutive set_cwd calls settle on the latest folder without stale overwrite
+        assert client.set_cwd(str(proj_b)) is True
+        assert client.set_cwd(str(proj_c)) is True
+        assert wait_until(qapp, lambda: client.session_id is not None and client.session_id.endswith("proj_c"))
+        assert client.cfg["cwd"] == str(proj_c.resolve())
+        assert all(not (isinstance(ev, tuple) and ev == ()) for ev in ready_events)
+    finally:
+        client.shutdown()
+    assert client.is_connected is False

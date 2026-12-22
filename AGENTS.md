@@ -4,7 +4,7 @@ PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Cla
 
 ## Module Map
 - `acp_chan.py` / `acp_chan.pyw` — thin root entrypoints (`acp_chan.pyw` imports `main` from `acp_chan/__init__.py` for console-less `pythonw.exe`).
-- `acp_chan/__init__.py` — `APP_ID` (`acp-chan`), `__version__`, `IS_WINDOWS`, `ROOT_DIR`, lazy `main()`.
+- `acp_chan/__init__.py` — `APP_ID` (`acp-chan`), `__version__`, `IS_WINDOWS`, `ROOT_DIR`, `resolve_data_dir()` (repo root → wheel `_data/`), lazy `main()`.
 - `acp_chan/config.py` — OS paths (`%APPDATA%\acp-chan` / `$XDG_CONFIG_HOME/acp-chan`, migrates legacy `agy-chan/config.json`), atomic `config.json` (`0o600`), rotating logs (`2 MB × 3`, `0o600`).
 - `acp_chan/acp_client.py` — `AcpClient` (multi-agent ACP NDJSON JSON-RPC 2.0 stdio, `agentCapabilities`, `configOptions`, `_state_lock`).
 - `acp_chan/providers.py` — ACP agent registry (`agy`, Claude Code, Codex, DeepSeek, `custom_agents`).
@@ -14,7 +14,7 @@ PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Cla
 - `acp_chan/app.py` — `App` wiring, `install_crash_guard()` (sys/thread/Qt hooks), CLI `main()` (`--debug`/`--toggle`/`--show`/`--quit`).
 - `acp_chan/backends/` — `base.py` (`PlatformBackend` + `capture_screenshot_async`), `hyprland.py`, `windows.py`, `__init__.py` (`get_backend()`).
 - `acp_chan/ui/` — `sprites.py`, `effects.py`, `mascot.py`, `peek_stage.py`, `widgets.py` (`STYLE`, `MessageView` http/https-only links, `Input`), `chat.py` (`ChatWindow`, throttled streaming, permission guard).
-- `pyproject.toml`, `tests/`, `.github/workflows/ci.yml` — packaging metadata, offscreen `pytest` suite, and `ruff`+`pytest` CI.
+- `pyproject.toml`, `setup.py`, `MANIFEST.in`, `tests/`, `.github/workflows/ci.yml` — packaging (bundles built-in assets into `_data/`), offscreen `pytest`, Linux+Windows CI (Python 3.11–3.13).
 - `hypr-acp-chan.lua` — Hyprland 0.57+ Lua-only config (`hl.window_rule` for `ACP-chan` `10x10` and `ACP-chan Chat` `270x355`, autostart, `SUPER+SHIFT+A`).
 - `install_windows.ps1` / `update_windows.ps1` — Windows setup (`PyQt6`, `acp-chan.ico`, Start Menu `.lnk`, `-Autostart`, `-AutoUpdateTask`) and standalone fast-forward updater.
 
@@ -24,7 +24,7 @@ PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Cla
 - **PyQt6 threading:** never touch Qt widgets directly from background threads (e.g., `AcpClient` reader); always marshal UI updates via `pyqtSignal` and avoid blocking the main GUI thread with synchronous subprocesses.
 - **ACP protocol (`acp_client.py`, `providers.py`):**
   - Spawns active provider CLI (`CREATE_NO_WINDOW` on Windows) with npm update-notifier env disabled (`npx` init timeout 60s); `custom_agents` must validate `command` as `list[str]` (never `shell=True`).
-  - Lifecycle: `initialize` (`protocolVersion: 1`, parse `agentCapabilities`) → `session/new` → apply saved `provider_prefs` via `session/set_model`/`session/set_mode` or `session/set_config_option` (`configOptions` fallback).
+  - Lifecycle: `initialize` (`protocolVersion: 1`, parse `agentCapabilities`) → `session/new` → apply saved `provider_prefs` via `session/set_model`/`session/set_mode` or `session/set_config_option` (`configOptions` fallback); `is_connected`/`_ready_snapshot()` hide internal locks and `_session_op_lock`/`_session_op_gen` serialize session ops.
   - `session/prompt` runs with `timeout=None`; cancel via `session/cancel`; `session/request_permission` replies with chosen `optionId` or `cancelled`.
 - **Single-instance IPC (`ipc.py`):** `InstanceLock` (`QLockFile`) + user-only socket `acp-chan-<uid>` (Linux) / `acp-chan-<user>` (Windows). `main()` runs `send_ipc()` before instantiating `App`/`SpriteSet` so `--toggle`/`--show`/`--quit` return fast without loading 12 PNGs. On Windows named pipes (`QWindowsPipeWriter`), never call `send_ipc()` synchronously on the same thread as `IpcServer` in tests (run client in a thread/process while pumping `processEvents()`).
 - **Auto-update (`updater.py`):** only fast-forwards (`--ff-only`) when on `update_branch` (`main`) with a clean working tree; validates ref names against option injection; passes relaunch paths via `sys.argv`; defers restart while `client.running`.
@@ -36,12 +36,12 @@ PyQt6 universal floating desktop client for ACP-compatible AI agents (`agy`, Cla
   - **Window titles are contracts:** `ACP-chan` (`10x10` anchor) and `ACP-chan Chat` (`270x355` card) must match `hypr-acp-chan.lua` and `_hypr_window_pos` / `_hypr_move_window`.
   - **Popups, not subsurfaces:** `MascotCanvas` and `PeekStage` use `Qt.WindowType.ToolTip` (`xdg_popup`) to stay out of `j/clients` and receive pointer input outside the parent rect.
   - **Input mask:** use `QWindow.setMask()` (`set_input_mask`), never `QWidget.setMask()` (breaks `WA_TranslucentBackground` on Wayland).
-  - **Drag & position sync:** `_PopupWindowDrag` moves the parent via `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` (`eval hl.dispatch(hl.dsp.window.move(...))`). `restore_window_pos` (`15/60/160ms`) and `recenter_if_slid` (`260/450ms`) compensate for `xdg_toplevel` recreation and open-animation `SLIDE_X`.
+  - **Drag & position sync:** `_PopupWindowDrag` moves the parent via `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` (`eval hl.dispatch(hl.dsp.window.move(...))`, falling back to `dispatch movewindowpixel exact` on non-`ok` error). `restore_window_pos` (`15/60/160ms`) and `recenter_if_slid` (`260/450ms`) compensate for `xdg_toplevel` recreation and open-animation `SLIDE_X`.
   - **Screenshots:** `capture_screenshot_async` runs `grim` off the GUI thread (focused monitor via `j/monitors`); requires `grim` in `PATH`.
 - **Windows backend (`backends/windows.py`):**
   - Under `pythonw.exe`, `sys.stdout` and `sys.stderr` can be `None` — never assume a console exists.
   - `MascotWindow` (`188x184`) and `ChatWindow` (`270x462` with embedded `PeekStage` + `QSizeGrip`) use `WindowStaysOnTopHint | Tool` + `WA_TranslucentBackground` (`set_input_mask` is a no-op).
-  - Global hotkey via Win32 `RegisterHotKey` (`Win+Shift+A`, fallback `Ctrl+Alt+A`); tray toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `Auto-update (main)`, and `Check for updates`; screenshots via `QScreen.grabWindow(0)` to JPEG `QBuffer`.
+  - Global hotkey via Win32 `RegisterHotKey` (`Win+Shift+A`, fallback `Ctrl+Alt+A`); tray updates its icon via `on_mascot_changed` and toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, `Auto-update (main)`, and `Check for updates`; screenshots via `QScreen.grabWindow(0)` to JPEG `QBuffer`.
 - **Idle CPU:** `MascotWindow._timer` and `PeekStage._timer` stop in `hideEvent`.
 
 ## Workflow, Security & Git Rules

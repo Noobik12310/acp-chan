@@ -2,7 +2,7 @@
 
 A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigravity `agy`**, **Claude Code**, **Codex CLI**, **DeepSeek Harness**, and custom agents) with customizable anime mascots, built with **PyQt6** for **Windows 10/11** and **Linux (Wayland/Hyprland)**.
 
-![version](https://img.shields.io/badge/version-0.0.5-7c6cff?style=flat-square)
+![version](https://img.shields.io/badge/version-0.0.5a-7c6cff?style=flat-square)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![pyqt6](https://img.shields.io/badge/UI-PyQt6-41cd52?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20(Hyprland)-56ccf2?style=flat-square)
@@ -54,10 +54,17 @@ A lightweight floating desktop client for **ACP-compatible AI agents** (**Antigr
 
 ### Live Preview
 
+<img src="assets/demo.gif" width="560" alt="ACP-chan live animations and themes">
+<br>
+<sub>Animated peeking, thinking, done &amp; call reactions, MacBook/phone screen glow, sleep dreams, and live themes</sub>
+
+<br><br>
+
 <table>
   <tr>
-    <td align="center"><img src="assets/chat_preview_agy.png" width="280" alt="ACP-chan with Agy-chan (purple theme)"><br><sub><b>Agy-chan</b> · purple accent</sub></td>
-    <td align="center"><img src="assets/chat_preview_gpt.png" width="280" alt="ACP-chan with GPT-chan (mint theme)"><br><sub><b>GPT-chan</b> · mint accent</sub></td>
+    <td align="center"><img src="assets/chat_preview_agy.png" width="230" alt="ACP-chan with Agy-chan (purple theme)"><br><sub><b>Agy-chan</b> · purple accent</sub></td>
+    <td align="center"><img src="assets/chat_preview_gpt.png" width="230" alt="ACP-chan with GPT-chan (mint theme)"><br><sub><b>GPT-chan</b> · mint accent</sub></td>
+    <td align="center"><img src="assets/chat_preview_claude.png" width="230" alt="ACP-chan with Claude-chan (terracotta theme)"><br><sub><b>Claude-chan</b> · terracotta accent</sub></td>
   </tr>
 </table>
 
@@ -71,7 +78,7 @@ This project is **vibe-coded with AI from start to finish** — from the concept
 
 - Originally built "just for myself" on **Linux (Wayland / Hyprland)** as **Agy-chan**.
 - Ported to **Windows 10/11** and expanded into **ACP-chan** to work with any ACP-compatible coding agent and multiple anime mascots.
-- Current version is **`0.0.5`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
+- Current version is **`0.0.5a`** (early alpha): it works and looks cute, but it's an experimental pet project — expect rough edges and occasional quirks.
 
 ---
 
@@ -205,11 +212,11 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 
 ---
 
-## Risks & Limitations (`v0.0.5`)
+## Risks & Limitations (`v0.0.5a`)
 
 - **The agent can run commands and edit files.** The client proxies prompts to your chosen ACP agent (defaulting `cwd` to your home directory). Always review permission prompts carefully before clicking Allow.
 - **Screenshots (`📷`) capture the whole screen.** Clicking the camera button grabs your entire active display and sends a JPEG to the model — don't attach screenshots if passwords, tokens, or private info are visible.
-- **Early alpha `0.0.5`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
+- **Early alpha `0.0.5a`.** Window placement may have quirks on unusual multi-monitor layouts or fractional DPI scaling.
 - **Windows hotkey reservation.** On Windows 11, `Win + Shift + A` may already be reserved by the OS — when that happens, the app automatically falls back to `Ctrl + Alt + A` (check the tray icon tooltip to see which hotkey is active).
 - **GPL-3.0 license.** Chosen for compatibility with `PyQt6`'s GPLv3 license (see [LICENSE](LICENSE)).
 
@@ -223,10 +230,10 @@ Example `custom_agents` entry in `~/.config/acp-chan/config.json` (or `%APPDATA%
 | [acp_chan.py](acp_chan.py) | Thin CLI entrypoint |
 | [acp_chan.pyw](acp_chan.pyw) | Console-less Windows launcher |
 | [install_windows.ps1](install_windows.ps1), [update_windows.ps1](update_windows.ps1) | Windows setup helper (`PyQt6`, `.ico`, Start Menu shortcut, `-Autostart`, `-AutoUpdateTask`) and standalone git fast-forward updater |
-| [pyproject.toml](pyproject.toml), [requirements.txt](requirements.txt) | Packaging metadata, dependencies (`PyQt6>=6.5,<7`), pytest & ruff config |
+| [pyproject.toml](pyproject.toml), [setup.py](setup.py), [MANIFEST.in](MANIFEST.in), [requirements.txt](requirements.txt) | Packaging metadata, wheel/sdist data bundling, dependencies (`PyQt6>=6.5,<7`), pytest & ruff config |
 | [tests/](tests/) | Automated offscreen unit test suite (`pytest`) |
 | [sprites/](sprites/), [mascots/](mascots/) | Default `Agy-chan` sprites (`agy-chan-*.png`) and mascot packs (`GPT-chan`, `Claude-chan`, `DeepSeek-chan`) |
 | [hypr-acp-chan.lua](hypr-acp-chan.lua) | Hyprland Lua window rules, autostart, and hotkey |
-| [acp-chan.desktop](acp-chan.desktop), [assets/](assets/) | Linux desktop entry, app icon, and live preview screenshots |
+| [acp-chan.desktop](acp-chan.desktop), [assets/](assets/) | Linux desktop entry, app icon, animated demo GIF, and live preview screenshots |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [LICENSE](LICENSE) | GNU GPL v3.0 license |

@@ -11,7 +11,7 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import IS_WINDOWS, ROOT_DIR
+from . import IS_WINDOWS, resolve_data_dir
 
 if IS_WINDOWS:
     _safe_user = re.sub(r"[^a-zA-Z0-9_-]", "_", os.environ.get("USERNAME", "user")).lower()
@@ -43,8 +43,8 @@ def _default_lock_file(
 
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LOCK_FILE = _default_lock_file()
-SPRITES_DIR = ROOT_DIR / "sprites"
-ASSETS_DIR = ROOT_DIR / "assets"
+SPRITES_DIR = resolve_data_dir("sprites")
+ASSETS_DIR = resolve_data_dir("assets")
 
 LOGGER_NAME = "acp_chan"
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -65,7 +65,7 @@ DEFAULT_PERSONA = (
 DEFAULT_CONFIG = {
     "provider": "agy",
     "mascot": "agy",
-    "model": "gemini-4-hydrogen-medium",
+    "model": "",
     "mode": "auto",
     "cwd": str(Path.home()),
     "recent_cwds": [],

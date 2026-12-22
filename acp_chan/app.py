@@ -186,6 +186,7 @@ class App:
         icon = build_app_icon(self.sprites)
         if not icon.isNull():
             self.qapp.setWindowIcon(icon)
+            self.backend.on_mascot_changed(self, icon)
         self.chat.add_message("info", f"Mascot: {pack.name}")
         if not pack.builtin and pack.default_persona.strip() and pack.default_persona.strip() != cur_prompt.strip():
             self.chat.add_message(

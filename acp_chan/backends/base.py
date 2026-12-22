@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 from PyQt6.QtCore import QPoint
-from PyQt6.QtGui import QRegion
+from PyQt6.QtGui import QIcon, QRegion
 from PyQt6.QtWidgets import QWidget
 
 if TYPE_CHECKING:
@@ -78,4 +78,7 @@ class PlatformBackend:
         pass
 
     def on_update_error(self, app: App, message: str, *, manual: bool = False) -> None:
+        pass
+
+    def on_mascot_changed(self, app: App, icon: QIcon) -> None:
         pass

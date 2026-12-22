@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PyQt6.QtCore import QAbstractNativeEventFilter, QBuffer, QIODevice, QPoint, QTimer
-from PyQt6.QtGui import QAction, QRegion
+from PyQt6.QtGui import QAction, QIcon, QRegion
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from .. import ROOT_DIR, __version__
@@ -321,6 +321,10 @@ class WindowsBackend(PlatformBackend):
     def on_chat_visibility(self, app: App, visible: bool) -> None:
         if self._tray_toggle_act is not None:
             self._tray_toggle_act.setText("Hide chat" if visible else "Open chat")
+
+    def on_mascot_changed(self, app: App, icon: QIcon) -> None:
+        if self._tray is not None and not icon.isNull():
+            self._tray.setIcon(icon)
 
     def clamp_chat_pos(self, app: App, x: int, y: int) -> tuple[int, int]:
         ax, ay, aw, ah = _win_workarea(QPoint(x + app.chat.width() // 2, y + app.chat.height() // 2))

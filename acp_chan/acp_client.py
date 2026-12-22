@@ -190,6 +190,7 @@ class AcpClient(QObject):
         self._write_lock = threading.Lock()
         self._rpc_lock = threading.Lock()
         self._connect_lock = threading.Lock()
+        self._session_op_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._running = False
         self._next_id = 1
@@ -199,6 +200,7 @@ class AcpClient(QObject):
         self._stopping = False
         self._stop_event = threading.Event()
         self._connect_gen = 0
+        self._session_op_gen = 0
 
     def active_provider(self) -> AgentProvider:
         with self._state_lock:
@@ -240,6 +242,21 @@ class AcpClient(QObject):
     def running(self) -> bool:
         with self._state_lock:
             return self._running
+
+    @property
+    def is_connected(self) -> bool:
+        """Return True when the active ACP subprocess is alive with an open session."""
+        with self._state_lock:
+            return self.proc is not None and self.proc.poll() is None and bool(self.session_id)
+
+    def _ready_snapshot(self) -> tuple[list[dict], str, list[dict], str]:
+        with self._state_lock:
+            return (
+                list(self.available_models),
+                self.current_model_id,
+                list(self.available_modes),
+                self.current_mode_id,
+            )
 
     def _clear_permissions(self) -> None:
         with self._state_lock:
@@ -406,29 +423,39 @@ class AcpClient(QObject):
     def _apply_session_meta(self, res: object) -> None:
         if not isinstance(res, dict):
             return
-        if res.get("sessionId"):
-            with self._state_lock:
-                self.session_id = str(res.get("sessionId"))
+        new_sid = str(res["sessionId"]) if res.get("sessionId") else None
+
         raw_models = res.get("models")
         models_info = raw_models if isinstance(raw_models, dict) else {}
         avail_models = models_info.get("availableModels")
+        new_models: list[dict] | None = None
+        new_model_cfg_id: str | None = None
+        new_model_cfg_set = False
+        new_cur_model: str | None = None
         if isinstance(avail_models, list) and avail_models:
             clean_models = [m for m in avail_models if isinstance(m, dict)]
             if clean_models:
-                self.available_models = clean_models
-                self._model_config_id = None
+                new_models = clean_models
+                new_model_cfg_id = None
+                new_model_cfg_set = True
         if models_info.get("currentModelId"):
-            self.current_model_id = str(models_info["currentModelId"])
+            new_cur_model = str(models_info["currentModelId"])
+
         raw_modes = res.get("modes")
         modes_info = raw_modes if isinstance(raw_modes, dict) else {}
         avail_modes = modes_info.get("availableModes")
+        new_modes: list[dict] | None = None
+        new_mode_cfg_id: str | None = None
+        new_mode_cfg_set = False
+        new_cur_mode: str | None = None
         if isinstance(avail_modes, list) and avail_modes:
             clean_modes = [m for m in avail_modes if isinstance(m, dict)]
             if clean_modes:
-                self.available_modes = clean_modes
-                self._mode_config_id = None
+                new_modes = clean_modes
+                new_mode_cfg_id = None
+                new_mode_cfg_set = True
         if modes_info.get("currentModeId"):
-            self.current_mode_id = str(modes_info["currentModeId"])
+            new_cur_mode = str(modes_info["currentModeId"])
 
         config_opts = res.get("configOptions")
         if isinstance(config_opts, list):
@@ -441,54 +468,87 @@ class AcpClient(QObject):
                 if cat == "model" and not models_info.get("availableModels"):
                     parsed = _flatten_config_option_values(opt.get("options"), id_key="modelId")
                     if parsed:
-                        self.available_models = parsed
-                        self._model_config_id = opt_id or "model"
+                        new_models = parsed
+                        new_model_cfg_id = opt_id or "model"
+                        new_model_cfg_set = True
                         if cur_val is not None:
-                            self.current_model_id = str(cur_val)
+                            new_cur_model = str(cur_val)
                 elif cat == "mode" and not modes_info.get("availableModes"):
                     parsed = _flatten_config_option_values(opt.get("options"), id_key="id")
                     if parsed:
-                        self.available_modes = parsed
-                        self._mode_config_id = opt_id or "mode"
+                        new_modes = parsed
+                        new_mode_cfg_id = opt_id or "mode"
+                        new_mode_cfg_set = True
                         if cur_val is not None:
-                            self.current_mode_id = str(cur_val)
+                            new_cur_mode = str(cur_val)
+
+        with self._state_lock:
+            if new_sid is not None:
+                self.session_id = new_sid
+            if new_models is not None:
+                self.available_models = new_models
+            if new_model_cfg_set:
+                self._model_config_id = new_model_cfg_id
+            if new_cur_model is not None:
+                self.current_model_id = new_cur_model
+            if new_modes is not None:
+                self.available_modes = new_modes
+            if new_mode_cfg_set:
+                self._mode_config_id = new_mode_cfg_id
+            if new_cur_mode is not None:
+                self.current_mode_id = new_cur_mode
 
     def _set_model_rpc(self, model_id: str, *, proc: subprocess.Popen | None = None) -> dict:
-        if self._model_config_id:
+        with self._state_lock:
+            sid = self.session_id
+            cfg_id = self._model_config_id
+        if cfg_id:
             return self._rpc(
                 "session/set_config_option",
-                {"sessionId": self.session_id, "configId": self._model_config_id, "value": model_id},
+                {"sessionId": sid, "configId": cfg_id, "value": model_id},
                 timeout=15.0,
                 proc=proc,
             )
-        return self._rpc("session/set_model", {"sessionId": self.session_id, "modelId": model_id}, timeout=15.0, proc=proc)
+        return self._rpc("session/set_model", {"sessionId": sid, "modelId": model_id}, timeout=15.0, proc=proc)
 
     def _set_mode_rpc(self, mode_id: str, *, proc: subprocess.Popen | None = None) -> dict:
-        if self._mode_config_id:
+        with self._state_lock:
+            sid = self.session_id
+            cfg_id = self._mode_config_id
+        if cfg_id:
             return self._rpc(
                 "session/set_config_option",
-                {"sessionId": self.session_id, "configId": self._mode_config_id, "value": mode_id},
+                {"sessionId": sid, "configId": cfg_id, "value": mode_id},
                 timeout=15.0,
                 proc=proc,
             )
-        return self._rpc("session/set_mode", {"sessionId": self.session_id, "modeId": mode_id}, timeout=15.0, proc=proc)
+        return self._rpc("session/set_mode", {"sessionId": sid, "modeId": mode_id}, timeout=15.0, proc=proc)
 
     def _apply_saved_prefs(self, *, proc: subprocess.Popen | None = None) -> None:
-        if not self.session_id:
-            return
-        wanted_model = self._saved_pref("model")
-        model_ids = {m.get("modelId") for m in self.available_models}
-        if wanted_model and wanted_model in model_ids and wanted_model != self.current_model_id:
+        with self._state_lock:
+            sid = self.session_id
+            if not sid:
+                return
+            wanted_model = self._saved_pref("model")
+            model_ids = {m.get("modelId") for m in self.available_models}
+            cur_model = self.current_model_id
+            wanted_mode = self._saved_pref("mode")
+            mode_ids = {m.get("id") for m in self.available_modes}
+            cur_mode = self.current_mode_id
+
+        if wanted_model and wanted_model in model_ids and wanted_model != cur_model:
             r = self._set_model_rpc(wanted_model, proc=proc)
             if "error" not in r:
-                self.current_model_id = wanted_model
+                with self._state_lock:
+                    if self.session_id == sid:
+                        self.current_model_id = wanted_model
 
-        wanted_mode = self._saved_pref("mode")
-        mode_ids = {m.get("id") for m in self.available_modes}
-        if wanted_mode and wanted_mode in mode_ids and wanted_mode != self.current_mode_id:
+        if wanted_mode and wanted_mode in mode_ids and wanted_mode != cur_mode:
             r = self._set_mode_rpc(wanted_mode, proc=proc)
             if "error" not in r:
-                self.current_mode_id = wanted_mode
+                with self._state_lock:
+                    if self.session_id == sid:
+                        self.current_mode_id = wanted_mode
 
     def _send_json(self, obj: dict, *, proc: subprocess.Popen | None = None) -> None:
         if proc is None:
@@ -678,13 +738,9 @@ class AcpClient(QObject):
         elif kind == "current_mode_update":
             mode_id = upd.get("currentModeId")
             if isinstance(mode_id, str) and mode_id:
-                self.current_mode_id = mode_id
-                self.ready.emit(
-                    self.available_models,
-                    self.current_model_id,
-                    self.available_modes,
-                    self.current_mode_id,
-                )
+                with self._state_lock:
+                    self.current_mode_id = mode_id
+                self.ready.emit(*self._ready_snapshot())
 
     # --- user actions ---
     def send_prompt(self, text: str, image_b64: str | None = None) -> None:
@@ -698,16 +754,18 @@ class AcpClient(QObject):
 
     def _prompt_thread(self, text: str, image_b64: str | None) -> None:
         try:
-            self._ensure_connected()
+            with self._session_op_lock:
+                self._ensure_connected()
+                with self._state_lock:
+                    sid = self.session_id
+                    persona_enabled = bool(self.cfg.get("persona_enabled", False))
+                    persona_prompt = str(self.cfg.get("persona_prompt") or "")
             prompt: list[dict] = []
             if image_b64:
                 prompt.append({"type": "image", "mimeType": "image/jpeg", "data": image_b64})
-            with self._state_lock:
-                persona_enabled = bool(self.cfg.get("persona_enabled", False))
-                persona_prompt = str(self.cfg.get("persona_prompt") or "")
             wire_text = apply_persona_prefix(text, persona_enabled, persona_prompt)
             prompt.append({"type": "text", "text": wire_text})
-            resp = self._rpc("session/prompt", {"sessionId": self.session_id, "prompt": prompt}, timeout=None)
+            resp = self._rpc("session/prompt", {"sessionId": sid, "prompt": prompt}, timeout=None)
             self.stream_end.emit()
             if "error" in resp:
                 msg = _rpc_error_message(resp, "Prompt execution failed")
@@ -757,19 +815,36 @@ class AcpClient(QObject):
                 log_error(f"cancel error: {e}")
 
     def set_model(self, model_id: str, label: str = "") -> None:
+        with self._state_lock:
+            if self._running:
+                return
+            gen = self._connect_gen
+
         def work():
             try:
-                self._ensure_connected()
-                r = self._set_model_rpc(model_id)
-                if "error" in r:
-                    self.error_message.emit(_rpc_error_message(r, "Failed to switch model"))
-                    return
-                self._persist_pref("model", model_id)
-                self.current_model_id = model_id
-                self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
-                self.info_message.emit(f"Model: {label or model_id}")
+                with self._session_op_lock:
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    self._ensure_connected()
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    with self._state_lock:
+                        sid = self.session_id
+                    r = self._set_model_rpc(model_id)
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    if "error" in r:
+                        self.error_message.emit(_rpc_error_message(r, "Failed to switch model"))
+                        return
+                    self._persist_pref("model", model_id)
+                    with self._state_lock:
+                        if self.session_id == sid:
+                            self.current_model_id = model_id
+                    self.ready.emit(*self._ready_snapshot())
+                    self.info_message.emit(f"Model: {label or model_id}")
             except Exception as e:
-                self.error_message.emit(str(e))
+                if not self._stop_event.is_set() and self._connect_gen == gen:
+                    self.error_message.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -783,19 +858,36 @@ class AcpClient(QObject):
         log.info("Persona updated (enabled=%s)", flag)
 
     def set_mode(self, mode_id: str, label: str = "") -> None:
+        with self._state_lock:
+            if self._running:
+                return
+            gen = self._connect_gen
+
         def work():
             try:
-                self._ensure_connected()
-                r = self._set_mode_rpc(mode_id)
-                if "error" in r:
-                    self.error_message.emit(_rpc_error_message(r, "Failed to switch mode"))
-                    return
-                self._persist_pref("mode", mode_id)
-                self.current_mode_id = mode_id
-                self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
-                self.info_message.emit(f"Mode: {label or mode_id}")
+                with self._session_op_lock:
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    self._ensure_connected()
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    with self._state_lock:
+                        sid = self.session_id
+                    r = self._set_mode_rpc(mode_id)
+                    if self._stop_event.is_set() or self._connect_gen != gen:
+                        return
+                    if "error" in r:
+                        self.error_message.emit(_rpc_error_message(r, "Failed to switch mode"))
+                        return
+                    self._persist_pref("mode", mode_id)
+                    with self._state_lock:
+                        if self.session_id == sid:
+                            self.current_mode_id = mode_id
+                    self.ready.emit(*self._ready_snapshot())
+                    self.info_message.emit(f"Mode: {label or mode_id}")
             except Exception as e:
-                self.error_message.emit(str(e))
+                if not self._stop_event.is_set() and self._connect_gen == gen:
+                    self.error_message.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -869,34 +961,55 @@ class AcpClient(QObject):
         return True
 
     def new_session(self, *, announce: bool = True) -> None:
-        if self.running:
-            return
+        with self._state_lock:
+            if self._running:
+                return
+            gen = self._connect_gen
+            self._session_op_gen += 1
+            op_gen = self._session_op_gen
         self._clear_permissions()
 
         def work():
             try:
-                self._ensure_connected()
-                with self._state_lock:
-                    cwd = self.cfg.get("cwd") or str(Path.home())
-                r = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
-                if "error" in r:
-                    self.error_message.emit(_rpc_error_message(r, "Failed to create chat"))
-                    return
-                self._apply_session_meta(r.get("result") or {})
-                self._apply_saved_prefs()
-                self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
-                if announce:
-                    self.info_message.emit("New chat.")
+                with self._session_op_lock:
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    self._ensure_connected()
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    with self._state_lock:
+                        cwd = self.cfg.get("cwd") or str(Path.home())
+                    r = self._rpc("session/new", {"cwd": cwd, "mcpServers": []}, timeout=25.0)
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    if "error" in r:
+                        self.error_message.emit(_rpc_error_message(r, "Failed to create chat"))
+                        return
+                    self._apply_session_meta(r.get("result") or {})
+                    self._apply_saved_prefs()
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    self.ready.emit(*self._ready_snapshot())
+                    if announce:
+                        self.info_message.emit("New chat.")
             except Exception as e:
-                self.error_message.emit(str(e))
+                if not self._stop_event.is_set() and self._connect_gen == gen and self._session_op_gen == op_gen:
+                    self.error_message.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
 
     def list_sessions(self) -> None:
+        with self._state_lock:
+            gen = self._connect_gen
+
         def work():
             try:
                 self._ensure_connected()
+                if self._stop_event.is_set() or self._connect_gen != gen:
+                    return
                 r = self._rpc("session/list", {}, timeout=15.0)
+                if self._stop_event.is_set() or self._connect_gen != gen:
+                    return
                 if "error" in r:
                     self.error_message.emit(_rpc_error_message(r, "Failed to load history"))
                     self.sessions_failed.emit()
@@ -906,36 +1019,49 @@ class AcpClient(QObject):
                 sessions = [s for s in raw_sessions if isinstance(s, dict)] if isinstance(raw_sessions, list) else []
                 self.sessions_loaded.emit(sessions[:15])
             except Exception as e:
-                self.error_message.emit(str(e))
-                self.sessions_failed.emit()
+                if not self._stop_event.is_set() and self._connect_gen == gen:
+                    self.error_message.emit(str(e))
+                    self.sessions_failed.emit()
 
         threading.Thread(target=work, daemon=True).start()
 
     def load_session(self, session_id: str, cwd: str) -> None:
-        if self.running:
-            return
+        with self._state_lock:
+            if self._running:
+                return
+            gen = self._connect_gen
+            self._session_op_gen += 1
+            op_gen = self._session_op_gen
         self._clear_permissions()
 
         def work():
             try:
-                self._ensure_connected()
-                with self._state_lock:
-                    default_cwd = self.cfg.get("cwd") or str(Path.home())
-                target_cwd = cwd if cwd and Path(cwd).is_dir() else default_cwd
-                r = self._rpc(
-                    "session/load",
-                    {"sessionId": session_id, "cwd": target_cwd, "mcpServers": []},
-                    timeout=25.0,
-                )
-                self.stream_end.emit()
-                if "error" in r:
-                    self.error_message.emit(_rpc_error_message(r, "Failed to open chat"))
-                    return
-                self._apply_session_meta(r.get("result") or {})
-                self.ready.emit(self.available_models, self.current_model_id, self.available_modes, self.current_mode_id)
+                with self._session_op_lock:
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    self._ensure_connected()
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    with self._state_lock:
+                        default_cwd = self.cfg.get("cwd") or str(Path.home())
+                    target_cwd = cwd if cwd and Path(cwd).is_dir() else default_cwd
+                    r = self._rpc(
+                        "session/load",
+                        {"sessionId": session_id, "cwd": target_cwd, "mcpServers": []},
+                        timeout=25.0,
+                    )
+                    if self._stop_event.is_set() or self._connect_gen != gen or self._session_op_gen != op_gen:
+                        return
+                    self.stream_end.emit()
+                    if "error" in r:
+                        self.error_message.emit(_rpc_error_message(r, "Failed to open chat"))
+                        return
+                    self._apply_session_meta(r.get("result") or {})
+                    self.ready.emit(*self._ready_snapshot())
             except Exception as e:
-                self.stream_end.emit()
-                self.error_message.emit(str(e))
+                if not self._stop_event.is_set() and self._connect_gen == gen and self._session_op_gen == op_gen:
+                    self.stream_end.emit()
+                    self.error_message.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
 

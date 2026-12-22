@@ -2,6 +2,22 @@
 
 All notable changes to **ACP-chan** (formerly **Agy-chan**) are documented in this file.
 
+## [0.0.5a] — 2026-12-22
+
+Packaging fixes, `AcpClient` thread-safety hardening, Windows tray icon sync, Hyprland IPC fallback, expanded CI, and refreshed README previews.
+
+### Fixed
+- **Wheel & Sdist Data Bundling (`setup.py`, `MANIFEST.in`, `acp_chan/__init__.py`, `acp_chan/config.py`, `acp_chan/mascots.py`):** bundled `sprites/*.png`, `assets/icon.png`, and built-in mascot packs (`claude`, `codex`, `deepseek`) into `acp_chan/_data/` for non-editable builds and resolved data directories via `resolve_data_dir()` (repo root first, then bundled `_data/`).
+- **`AcpClient` Thread Safety & Serialization (`acp_chan/acp_client.py`, `acp_chan/ui/chat.py`):** added `_session_op_lock`, `_session_op_gen`, `is_connected`, and `_ready_snapshot()` (emitting copied lists); made `_apply_session_meta` atomic under `_state_lock`; serialized `set_model`, `set_mode`, `new_session`, and `load_session` while dropping stale results; and removed direct `client.proc.poll()` access from `ChatWindow._select_cwd()`.
+- **Windows Tray Icon Sync (`acp_chan/backends/base.py`, `acp_chan/backends/windows.py`, `acp_chan/app.py`):** added `on_mascot_changed()` so switching mascots updates the Windows system tray icon immediately.
+- **Hyprland IPC Move Fallback (`acp_chan/backends/hyprland.py`):** fell back to standard `dispatch movewindowpixel exact` when `eval hl.dispatch(...)` returns a non-`ok` error response while keeping the window-title allowlist intact.
+- **Default Model (`acp_chan/config.py`):** cleared the hardcoded `DEFAULT_CONFIG["model"]` value to `""` so active ACP agents supply their own default.
+
+### Changed
+- **Expanded CI & Windows-Safe IPC Tests (`.github/workflows/ci.yml`, `tests/test_ipc.py`):** added `windows-latest` and Python `3.13` to the CI matrix (`ubuntu-latest` + `windows-latest`, Python `3.11`–`3.13`), added `setup.py` checks and wheel asset verification, and moved raw `QLocalSocket` sends in `test_ipc.py` onto worker threads.
+- **SPDX License Metadata (`pyproject.toml`):** updated `setuptools>=77` and replaced deprecated `license = { file = "LICENSE" }` with `license = "GPL-3.0-only"` and `license-files = ["LICENSE"]`.
+- **Docs & Live Previews (`README.md`, `AGENTS.md`, `assets/`):** added animated `assets/demo.gif`, refreshed `v0.0.5` theme previews (`Agy-chan`, `GPT-chan`, and new `Claude-chan`), and updated `AGENTS.md` to match the current architecture.
+
 ## [0.0.5] — 2026-12-20
 
 Project folder switcher, clipboard/drag-and-drop image attachments, and optional agent-to-mascot auto-sync.

@@ -7,12 +7,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ROOT_DIR
+from . import resolve_data_dir
 from .config import CONFIG_DIR, DEFAULT_PERSONA, SPRITES_DIR
 
 log = logging.getLogger(__name__)
 
-MASCOTS_DIR = ROOT_DIR / "mascots"
+MASCOTS_DIR = resolve_data_dir("mascots")
 USER_MASCOTS_DIR = CONFIG_DIR / "mascots"
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SPRITE_POSE_NAMES: tuple[str, ...] = (

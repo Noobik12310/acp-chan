@@ -99,6 +99,7 @@ def test_load_config_migrates_legacy_agy_chan_config(monkeypatch, tmp_path: Path
 
 def test_default_config_disables_auto_update_and_lock_file_prefers_runtime_dir(tmp_path: Path):
     assert config.DEFAULT_CONFIG["auto_update"] is False
+    assert config.DEFAULT_CONFIG["model"] == ""
     if not IS_WINDOWS:
         rt = tmp_path / "runtime"
         rt.mkdir()
@@ -111,6 +112,26 @@ def test_default_config_disables_auto_update_and_lock_file_prefers_runtime_dir(t
             config._default_lock_file(is_windows=False, server_name="srv", config_dir=cfg_dir, runtime_dir="")
             == cfg_dir / "srv.lock"
         )
+
+
+def test_resolve_data_dir_prefers_repo_then_bundled_data(tmp_path: Path):
+    from acp_chan import resolve_data_dir
+
+    repo = tmp_path / "repo"
+    pkg = tmp_path / "site" / "acp_chan"
+    repo_sprites = repo / "sprites"
+    bundled_sprites = pkg / "_data" / "sprites"
+    bundled_sprites.mkdir(parents=True)
+
+    # Falls back to bundled `_data/` when repo dir does not exist
+    assert resolve_data_dir("sprites", root_dir=repo, package_dir=pkg) == bundled_sprites
+
+    # Prefers repo root dir when both exist
+    repo_sprites.mkdir(parents=True)
+    assert resolve_data_dir("sprites", root_dir=repo, package_dir=pkg) == repo_sprites
+
+    # Returns repo path when neither exists
+    assert resolve_data_dir("missing", root_dir=repo, package_dir=pkg) == repo / "missing"
 
 
 def test_update_config_preserves_and_backs_up_corrupt_config(monkeypatch, tmp_path: Path):

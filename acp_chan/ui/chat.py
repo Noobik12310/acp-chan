@@ -781,11 +781,7 @@ class ChatWindow(QWidget):
         if not resolved.is_dir():
             return
         cur_cwd = str(self.cfg.get("cwd") or "")
-        connected = (
-            self.client.proc is not None
-            and self.client.proc.poll() is None
-            and bool(self.client.session_id)
-        )
+        connected = self.client.is_connected
         if connected and str(resolved) != cur_cwd:
             self._clear_messages()
         self.client.set_cwd(str(resolved))

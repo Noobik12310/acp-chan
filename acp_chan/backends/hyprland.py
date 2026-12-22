@@ -89,7 +89,9 @@ def _hypr_move_window(title: str, x: int, y: int) -> None:
         log.warning("Refused Hyprland move for disallowed window title")
         return
     ix, iy = int(x), int(y)
-    _hypr_socket_cmd(f'eval hl.dispatch(hl.dsp.window.move({{x={ix}, y={iy}, window="title:^{title}$"}}))')
+    resp = _hypr_socket_cmd(f'eval hl.dispatch(hl.dsp.window.move({{x={ix}, y={iy}, window="title:^{title}$"}}))')
+    if resp and resp.strip().lower() != "ok":
+        _hypr_socket_cmd(f"dispatch movewindowpixel exact {ix} {iy},title:^{title}$")
 
 
 def _hypr_active_monitor_name() -> str | None:
