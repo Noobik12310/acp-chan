@@ -31,7 +31,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest ruff wheel setuptools
+          pip install -r requirements.txt pytest ruff wheel "setuptools>=77"
 
       - name: Syntax check
         run: python -m compileall -q acp_chan tests acp_chan.py acp_chan.pyw setup.py
@@ -39,10 +39,11 @@ jobs:
       - name: Lint with ruff
         run: ruff check acp_chan tests acp_chan.py acp_chan.pyw setup.py
 
+      - name: Build wheel
+        run: python -m pip wheel --no-deps --no-build-isolation -w dist_check .
+
       - name: Verify wheel bundles built-in data
-        run: |
-          python -m pip wheel --no-deps --no-build-isolation -w dist_check .
-          python -c "import glob, zipfile; whl = glob.glob('dist_check/*.whl')[0]; names = set(zipfile.ZipFile(whl).namelist()); required = {'acp_chan/_data/sprites/agy-chan-sit_idle.png', 'acp_chan/_data/assets/icon.png', 'acp_chan/_data/mascots/claude/pack.json', 'acp_chan/_data/mascots/codex/GPT-chan-sit_idle.png', 'acp_chan/_data/mascots/deepseek/pack.json'}; missing = required - names; assert not missing, f'Missing in wheel: {missing}'"
+        run: python -c "import glob, zipfile; whl = glob.glob('dist_check/*.whl')[0]; names = set(zipfile.ZipFile(whl).namelist()); required = {'acp_chan/_data/sprites/agy-chan-sit_idle.png', 'acp_chan/_data/assets/icon.png', 'acp_chan/_data/mascots/claude/pack.json', 'acp_chan/_data/mascots/codex/GPT-chan-sit_idle.png', 'acp_chan/_data/mascots/deepseek/pack.json'}; missing = required - names; assert not missing, f'Missing in wheel: {missing}'"
 
       - name: Run tests (offscreen Qt)
         env:
