@@ -648,11 +648,12 @@ def test_acp_is_connected_ready_snapshot_copies_and_rapid_set_cwd(qapp, tmp_path
                 cwd = params.get("cwd", "")
                 if n > 1:
                     time.sleep(0.05)
+                folder = cwd.replace("\\\\", "/").rsplit("/", 1)[-1]
                 send({
                     "jsonrpc": "2.0",
                     "id": mid,
                     "result": {
-                        "sessionId": f"s-{n}-{cwd.rsplit('/', 1)[-1].rsplit('\\\\', 1)[-1]}",
+                        "sessionId": f"s-{n}-{folder}",
                         "models": {"availableModels": [{"modelId": "m1", "name": "M1"}], "currentModelId": "m1"},
                         "modes": {"availableModes": [{"id": "auto", "name": "Auto"}], "currentModeId": "auto"},
                     },
